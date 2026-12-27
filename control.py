@@ -178,25 +178,45 @@ def _merge_effect(tone: dict, name: str, value: dict) -> None:
             raise ControlError(f"{name} type {label!r} has no setting {key!r}. It has: on, {', '.join(allowed)}.")
 
 
+def read_tone(thr):
+    """读取当前音色；超时会再读一次。"""
+    try:
+        return thr.dump()
+    except THRError:
+        time.sleep(0.2)
+        thr.poll_events(0.05)
+        return thr.dump()
+
+
 def send(thr, preset: dict, current, hold: dict | None = None) -> list[str]:
-    """逐条发送有变化的参数；单条超时会重发一次。返回音箱没有接受的项目。"""
-    notes = []
-    for step in thrl6p.plan(preset, hold, current):
-        for attempt in (1, 2):
-            try:
-                ok = thr.set_unit_type(*step[1:]) if step[0] == "type" else thr.set_param(*step[1:])
-                if not ok:
-                    notes.append(f"{step[1]} {step[2]}")
-                break
-            except THRError as err:
-                if str(err).startswith("Unknown symbol"):
-                    notes.append(f"{step[1]} {step[2]}")
-                    break
-                if attempt == 2:
-                    raise
-                time.sleep(0.2)
-                thr.poll_events(0.05)
-    return notes
+    """发送有变化的参数，再读回核对；没生效的补发，最后仍不一致的会返回。
+
+    音箱回复“收到”不等于真的生效，所以以读回的音色为准。
+    """
+    steps, rejected = thrl6p.plan(preset, hold, current), set()
+    for attempt in range(3):
+        for step in steps:
+            if not _send_step(thr, step):
+                rejected.add(step[1:3])
+        steps = [s for s in thrl6p.plan(preset, hold, read_tone(thr)) if s[1:3] not in rejected]
+        if not steps:
+            break
+        time.sleep(0.2)
+    return [f"{unit} {name}" for unit, name in sorted(rejected | {s[1:3] for s in steps})]
+
+
+def _send_step(thr, step: tuple) -> bool:
+    """发送一条；超时会重发一次。返回音箱是否接受。"""
+    for attempt in (1, 2):
+        try:
+            return thr.set_unit_type(*step[1:]) if step[0] == "type" else thr.set_param(*step[1:])
+        except THRError as err:
+            if str(err).startswith("Unknown symbol"):
+                return False
+            if attempt == 2:
+                raise
+            time.sleep(0.2)
+            thr.poll_events(0.05)
 
 
 # ---- 导入外部音色文件 ----

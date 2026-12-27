@@ -84,6 +84,16 @@ try:
     assert t["gate"] == {"on": False, "threshold_db": -60, "release": t["gate"]["release"]} and t["compressor"]["on"]
     assert "not_accepted_by_amp" not in got, got
 
+    # 只换箱头时，箱体和噪声门要保持不变（音箱自己会重置它们）
+    kept = tool("set_tone", amp="Lead / Modern")["tone"]
+    assert kept == t | {"amp": "Lead / Modern"}, (kept, t)
+    tool("undo")
+    # 音箱确认了却没生效的改动必须报告
+    stuck, amp.handle = amp.handle, lambda m: (handle(m), amp.v.__setitem__(("GuitarProc", "SpkSimType"), 10.))
+    assert tool("set_tone", cabinet="Bypass")["not_accepted_by_amp"] == ["GuitarProc SpkSimType"]
+    amp.handle = stuck
+    tool("undo")
+
     # 错误参数不能改动音箱
     state = dict(amp.v), dict(amp.types)
     assert "Choose one of" in tool("set_tone", True, amp="Marshall", gain=10)
@@ -164,7 +174,7 @@ try:
     try:
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "web", "version": "1"}}}).encode()
-        req = urllib.request.Request("http://127.0.0.1:47831/mcp", body, {
+        req = urllib.request.Request(f"http://127.0.0.1:{os.environ.get('THR_HTTP_PORT', '47831')}/mcp", body, {
             "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
         for _ in range(40):
             try:

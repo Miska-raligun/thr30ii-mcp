@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -21,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import control
 
-HTTP_PORT = 47831
+HTTP_PORT = int(os.environ.get("THR_HTTP_PORT", "47831"))
 INSTRUCTIONS = """Controls a real Yamaha THR30II Wireless guitar amp over Bluetooth. Changes are audible immediately.
 
 Workflow: get_tone to see the current settings, then either set_tone with only the settings you want to change, or

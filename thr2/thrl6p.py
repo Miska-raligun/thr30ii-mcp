@@ -132,7 +132,7 @@ def plan(preset: dict, hold: dict | None = None, current: Patch | None = None) -
 
     cab = _number(tone.get("THRGroupCab", {}).get("SpkSimType"))
     if cab is not None:
-        param(PROC, "SpkSimType", cab)
+        param(PROC, "SpkSimType", cab, forced=amp_switched)  # 换箱头会重置箱体和噪声门
 
     for group, unit in FX_GROUPS.items():
         settings = tone.get(group, {})
@@ -156,9 +156,9 @@ def plan(preset: dict, hold: dict | None = None, current: Patch | None = None) -
     gate = tone.get("THRGroupGate", {})
     for name in ("Thresh", "Decay"):
         if (number := _number(gate.get(name))) is not None:
-            param(PROC, name, number)
+            param(PROC, name, number, forced=amp_switched)
     if "@enabled" in gate:
-        param(PROC, "GateEnable", 1.0 if gate["@enabled"] else 0.0)
+        param(PROC, "GateEnable", 1.0 if gate["@enabled"] else 0.0, forced=amp_switched)
     return steps
 
 

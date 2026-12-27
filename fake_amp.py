@@ -135,11 +135,16 @@ class FakeAmp:
                 del self.v[k]
             for p in (thrl6p.AMP_PARAMS if u == "Amp" else thrl6p.MODEL_PARAMS[t]):
                 self.v[(u, p)] = .5
+            if u == "Amp":  # 真机换箱头时会一并重置箱体和噪声门
+                self.v |= {("GuitarProc", "SpkSimType"): 15., ("GuitarProc", "GateEnable"): 0.,
+                           ("GuitarProc", "Thresh"): -38., ("GuitarProc", "Decay"): .6}
             return self.answer(0, ok)
         if (f.ab, op) == (0, 9):
             return self.answer(0, words(0, 4, float_word(self.g[TABLE[body[1]]])))
         if (f.ab, op) == (0, 10):
-            p, v = TABLE[body[1]], word_float(body[3])
+            p, v = TABLE[body[1]], float(body[3]) if body[2] == 2 else word_float(body[3])
+            if p == "SpkSimType" and FW150 and body[2] != 2:
+                return self.answer(0, ok)  # 真机 1.50：确认了但不生效
             if body[0] == 0xFFFFFFFF:
                 self.g[p] = v
             else:

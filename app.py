@@ -197,7 +197,7 @@ class Worker(threading.Thread):
 
     def refresh(self):
         self.refresh_at = None
-        patch = self.thr.dump()
+        patch = control.read_tone(self.thr)
         if not patch.find("Amp") or not patch.find("GuitarProc"):
             raise THRError("读到的音色数据无法识别，可能是固件版本不受支持。")
         volumes = {}
@@ -223,7 +223,7 @@ class Worker(threading.Thread):
         return answer
 
     def snapshot(self):
-        patch = self.thr.dump()
+        patch = control.read_tone(self.thr)
         return patch, thrl6p.from_patch(patch, "改动前", firmware=self.thr.firmware)
 
     def remember(self, preset):
@@ -271,7 +271,7 @@ class Worker(threading.Thread):
     def do_model(self, unit, model):
         knobs = {}
         if unit == "Amp":  # 换箱头会把旋钮重置到 50，这里还原，避免音量突变
-            amp = self.thr.dump().find("Amp")
+            amp = control.read_tone(self.thr).find("Amp")
             knobs = {k: amp.params[k + "State"] for k, _ in AMP_KNOBS if k + "State" in amp.params}
         if not self.thr.set_unit_type(unit, model):
             self.out.put(("error", "音箱没有接受这个型号"))
@@ -280,14 +280,14 @@ class Worker(threading.Thread):
         self.refresh()
 
     def do_load(self, preset, name, keep_master):
-        current = self.thr.dump()
+        current = control.read_tone(self.thr)
         hold = {("Amp", "Master"): current.find("Amp").params["MasterState"]} if keep_master else None
         skipped = control.send(self.thr, preset, current, hold)
         self.refresh()
         self.out.put(("loaded", name, skipped))
 
     def do_save(self, path, name):
-        thrl6p.write(thrl6p.from_patch(self.thr.dump(), name, firmware=self.thr.firmware), path)
+        thrl6p.write(thrl6p.from_patch(control.read_tone(self.thr), name, firmware=self.thr.firmware), path)
         self.out.put(("saved", name))
 
 

@@ -302,8 +302,13 @@ class THR:
         """Set a float parameter. Values are 0.0 to 1.0 on the wire; most UIs show 0 to 100."""
         LOG.debug("set %s.%s = %.4f", unit, param, value)
         ukey = GLOBAL_UNIT if unit in (GLOBAL_UNIT, "global") else self.key(unit)
-        body = words(ukey, self.key(param), TYPE_FLOAT, float_word(value))
-        return self.command(0, 0x0A, body).ok
+        return self.command(0, 0x0A, words(ukey, self.key(param), *self.encode_value(param, value))).ok
+
+    def encode_value(self, param: str, value: float) -> tuple[int, int]:
+        """固件 1.50 的箱体只认枚举；发浮点数时音箱会确认，但不生效。"""
+        if param == "SpkSimType" and self.firmware >= 0x01500000:
+            return TYPE_ENUM, int(value)
+        return TYPE_FLOAT, float_word(value)
 
     def batch(self, steps: list[tuple], window: int = 6, progress=None) -> list[str]:
         """Send several changes, a few at a time, without waiting for each answer.
@@ -320,7 +325,7 @@ class THR:
                     bodies.append((step, 0x08, words(self.key(step[1]), self.key(step[2]))))
                 else:
                     ukey = GLOBAL_UNIT if step[1] == "global" else self.key(step[1])
-                    bodies.append((step, 0x0A, words(ukey, self.key(step[2]), TYPE_FLOAT, float_word(step[3]))))
+                    bodies.append((step, 0x0A, words(ukey, self.key(step[2]), *self.encode_value(step[2], step[3]))))
             except THRError as err:
                 notes.append(f"{step[1]} {step[2]}: {err}")
         started = time.monotonic()
