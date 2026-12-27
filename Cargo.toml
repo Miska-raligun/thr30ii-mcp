@@ -32,6 +32,7 @@ windows-future = "0.3"
 anthropic = { version = "0.5.0", default-features = false, features = ["rustls"] }
 btleplug = { version = "0.13.7", optional = true }
 futures-util = { version = "0.3.34", optional = true }
+tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
