@@ -1,0 +1,68 @@
+# 推送 v 开头的标签就测试、编译三个平台并发布，例如：git tag v0.2.0 && git push origin v0.2.0
+# 标签里带 - 的（v0.2.0-beta.1）发布为预览版。
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev libxdo-dev
+      - run: cargo test --locked --no-default-features
+      - run: cargo build --locked --release
+      - name: package
+        run: |
+          mkdir dist
+          case "$RUNNER_OS" in
+            Windows) cp target/release/thr30ii.exe dist/thr30ii-${{ matrix.name }}.exe ;;
+            Linux) tar -czf dist/thr30ii-${{ matrix.name }}.tar.gz -C target/release thr30ii ;;
+            macOS)
+              app=dist/THR30II.app/Contents
+              mkdir -p $app/MacOS
+              cp target/release/thr30ii $app/MacOS/
+              cp packaging/Info.plist $app/
+              codesign --force --sign - dist/THR30II.app
+              (cd dist && zip -qry thr30ii-${{ matrix.name }}.zip THR30II.app && rm -r THR30II.app) ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $pre
+        env:
+          GH_TOKEN: ${{ github.token }}
