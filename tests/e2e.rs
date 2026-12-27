@@ -331,6 +331,15 @@ fn everything() {
     assert_eq!(ui("score_save", json!(["乙"])), json!({}));
     page(json!({"title": "乙", "now": 0, "tones": ["我存的", "乙"]}));
     assert_eq!(ui("score_save", json!(["乙"])), json!({"exists": "乙"}));
+    assert!(ui("delete", json!([1]))["error"].as_str().unwrap().contains("自己存的"), "谱旁边的音色不能删");
+    assert_eq!(ui("delete", json!([0])), Value::Null);
+    page(json!({"title": "乙", "now": null, "tones": ["乙"]}));
+    let gone = store::home().join("删掉的音色");
+    assert!(gone.join("乙.thrl6p").exists() && !store::presets_dir().join("乙.thrl6p").exists());
+    assert_eq!(ui("score_save", json!(["乙"])), json!({}));
+    assert_eq!(ui("delete", json!(["★ 乙"])), Value::Null);
+    assert!(gone.join("乙 (2).thrl6p").exists(), "同名的也要留着");
+    assert!(ui("delete", json!(["★ 乙"])).get("error").is_some());
     ui("close_score", json!([]));
     page(Value::Null);
     ui("follow", json!([false]));

@@ -65,6 +65,15 @@ pub fn token(create: bool) -> Option<String> {
     Some(token)
 }
 
+/// 删掉用户自己的音色。其实是挪到“删掉的音色”里，误删了还能找回来。
+pub fn discard(path: &Path) -> std::io::Result<()> {
+    let bin = home().join("删掉的音色");
+    std::fs::create_dir_all(&bin)?;
+    let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let place = (1..).map(|i| bin.join(if i == 1 { format!("{name}.thrl6p") } else { format!("{name} ({i}).thrl6p") })).find(|p| !p.exists()).unwrap();
+    std::fs::rename(path, place)
+}
+
 /// 用户音色（带 ★）在前，THR Remote 的出厂音色在后。
 pub fn library() -> Vec<(String, PathBuf)> {
     let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().into_owned();

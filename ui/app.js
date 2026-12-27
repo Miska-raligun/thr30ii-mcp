@@ -214,9 +214,10 @@ function showCard([title, comment]) { const t = $('#ticket'); t.classList.toggle
 function drawList() {
   const words = $('#search').value.toLowerCase().split(/\s+/).filter(Boolean), hits = presets.filter(n => words.every(w => n.toLowerCase().includes(w)))
   $('#presets').replaceChildren(...(hits.length ? hits.map(name => {
-    const li = el('li', { className: name === current ? 'now' : name === waiting ? 'busy' : '' }, el('button', { textContent: name, title: '点一下就换：' + name, onclick: () => load(name) })); return li
+    const li = el('li', { className: name === current ? 'now' : name === waiting ? 'busy' : '' }, el('button', { textContent: name, title: '点一下就换：' + name, onclick: () => load(name) })); if (name.startsWith('★ ')) li.append(el('button', { className: 'del', textContent: '✕', title: '删掉这个音色', ariaLabel: `删掉 ${name.slice(2)}`, onclick: () => remove(name.slice(2), name) })); return li
   }) : [el('li', { className: 'empty', textContent: presets.length ? '没有这个节目，换个词试试。' : '还没有音色，点下面的“导入音色”。' })]))
 }
+async function remove(name, which) { if (await ask('删掉这个音色？', `“${name}”会从音色库里拿掉。音箱现在的声音不变。`)) run('delete', which) }
 async function load(name) { waiting = name; drawList(); if (!await run('load', name, $('#keep').checked)) { waiting = ''; drawList() } showChat() }
 
 // ---- 操作 ----
@@ -250,7 +251,7 @@ function showScore(s) {
   score = s; const box = $('#score'); box.hidden = !s; if (!s) return
   $('strong', box).textContent = s.title; const store = el('button', { className: 'quiet', textContent: '把现在的声音存给它', title: '下次打开这份谱就用现在的音色', onclick: saveForScore }); $('strong', box).title = s.title
   $('div', box).replaceChildren(...(s.tones.length ? s.tones.map((text, i) => el('button', { className: i === s.now ? 'now' : '', textContent: text, title: '换成它，以后打开这首谱也用它', onclick: async () => { await run('score_tone', i); showChat() } }))
-    : [el('p', { textContent: '这首谱没配音色。' }), el('button', { className: 'go', id: 'scoreAI', textContent: thinking ? '正在琢磨…' : '让 AI 配一个', disabled: thinking, title: '按歌名配一个音色，并存给这份谱', onclick: tuneScore })]), store)
+    : [el('p', { textContent: '这首谱没配音色。' }), el('button', { className: 'go', id: 'scoreAI', textContent: thinking ? '正在琢磨…' : '让 AI 配一个', disabled: thinking, title: '按歌名配一个音色，并存给这份谱', onclick: tuneScore })]), store, ...(s.tones[0] === '我存的' ? [el('button', { className: 'quiet', textContent: '删掉我存的', onclick: () => remove(s.title, 0) })] : []))
 }
 async function saveForScore() {
   const title = score.title, r = await run('score_save', title, false)

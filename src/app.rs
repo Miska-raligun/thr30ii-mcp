@@ -189,6 +189,25 @@ impl App {
                 }
                 self.worker.submit(move |c| c.save(path, &name))
             }
+            // 参数是音色库里的名字，或者正在练的谱的第几个音色。只能删自己存的
+            "delete" => {
+                let path = match arg(0).as_u64() {
+                    Some(i) => self.score.lock().unwrap().as_ref().and_then(|(s, _)| Some(s.tones.get(i as usize)?.path.clone())),
+                    None => store::library().into_iter().find(|(n, _)| n == text(arg(0))).map(|(_, p)| p),
+                };
+                let Some(path) = path.filter(|p| p.parent() == Some(store::presets_dir().as_path())) else { return invalid("只能删自己存的音色") };
+                store::discard(&path).or_else(|e| invalid(format!("没删掉：{e}")))?;
+                if let Some((score, now)) = self.score.lock().unwrap().as_mut() {
+                    if let Some(i) = score.tones.iter().position(|t| t.path == path) {
+                        score.tones.remove(i);
+                        *now = now.filter(|n| *n != i).map(|n| if n > i { n - 1 } else { n });
+                    }
+                }
+                let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                shared.emit(json!(["library", format!("删掉了：{name}"), store::names()]));
+                shared.emit(json!(["score", self.score_view()]));
+                Ok(Value::Null)
+            }
             "import_files" => {
                 let files = self.pick_files.get().map(|pick| pick()).unwrap_or_default();
                 let (names, failed) = self.import(&files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(), "");
