@@ -208,7 +208,7 @@ fn refuse(jobs: &mpsc::Receiver<Queued>) {
 pub struct Core {
     thr: Thr,
     shared: Arc<Shared>,
-    history: Vec<Value>, // agent 每次改动前的音色，供撤销
+    history: Vec<Value>, // 每次换音色或由 AI 改动前的音色，供撤销
     refresh_at: Option<Instant>,
 }
 
@@ -373,6 +373,7 @@ impl Core {
     pub fn load(&mut self, preset: &Value, name: &str, keep_master: bool) -> Result<Value> {
         let (patch, before) = self.snapshot()?;
         let hold = keep_master.then(|| preset::master(&before));
+        self.remember(before);
         let skipped = control::send(&mut self.thr, preset, &patch, hold)?;
         self.refresh()?;
         *self.shared.card.lock().unwrap() = json!([name, ""]);

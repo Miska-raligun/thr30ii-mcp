@@ -44,6 +44,15 @@
 
 音色是近似，不是复刻，最后以你的耳朵为准。
 
+## 跟着谱练
+
+在右侧选好放 Guitar Pro 谱和 `.thrl6p` 音色的文件夹，之后有两种用法，都会自动换上谱旁边的音色，主音量保持不变：
+
+- **在 Guitar Pro 里打开谱**（只限 Windows）：程序看它的窗口标题认出是哪份谱。用右侧的开关关掉。
+- **点“打开谱，跟着练”**：在程序里显示和播放，可以变速、换轨、关掉自己弹的那一轨、开节拍器，在谱上拖选一段再点“循环”可以反复练。谱里带原声伴奏的话默认放原声。作者加了锁的谱只能用 Guitar Pro 看，程序会替你打开它。
+
+一首歌有几个音色时先用节奏音色，点别的会记住。没配音色的谱，调好后用谱名存下来，下次也会自动换。声音从电脑默认的扬声器出来。
+
 ## 接入 agent
 
 运行下面的命令，会按本机路径打印 Claude Code、Codex CLI、Cursor、Gemini CLI、VS Code 等的配置：
@@ -97,6 +106,6 @@ cargo run -- --demo                             # 用模拟音箱打开窗口
 
 ## 来源
 
-协议代码移植自 [0xTHR-II](licenses/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](licenses/LICENSE-amp-workbench.txt)（MIT）。
+协议代码移植自 [0xTHR-II](licenses/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](licenses/LICENSE-amp-workbench.txt)（MIT）。谱的显示和播放用 [alphaTab](https://github.com/CoderLine/alphaTab) 1.9.0（[MPL-2.0](licenses/LICENSE-alphaTab.txt)，原样使用），连同它的 [Bravura](licenses/LICENSE-Bravura.txt) 字体（OFL）和 [Sonivox](licenses/LICENSE-sonivox.txt) 音源（Apache-2.0）。
 
 “一句话调音色”的流程参考了 [ampwright](https://github.com/dogakocak/ampwright)（MIT），指南内容是为 THR30II 重新写的。

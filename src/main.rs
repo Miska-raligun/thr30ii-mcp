@@ -47,6 +47,8 @@ fn demo() -> Opener {
 fn web() {
     let app = Arc::new(App::new(demo()));
     app.worker.start();
+    // 预览时没有 Guitar Pro，从文件里读假的窗口标题
+    app.follow_scores(true, || std::fs::read_to_string(store::home().join("titles.txt")).unwrap_or_default().lines().map(String::from).collect());
     let port = store::port("THR_WEB_PORT", 47840);
     match api::bind(port) {
         Ok(server) => api::serve_ui(server, app),
@@ -87,6 +89,7 @@ fn desktop(auto: bool, fake: bool) {
     // 窗口打开后才连音箱：连到一半时程序若退出，音箱会卡住，要重启才能再连
     let result = window::run(app, move || {
         shared.worker.start();
+        shared.follow_scores(cfg!(windows), thr30ii::score::open_titles);
         api::serve(server, shared, token);
     });
     if let Err(e) = result {

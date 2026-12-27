@@ -16,6 +16,7 @@ pub const TITLE: &str = "THR30II 蓝牙调音台";
 
 enum Ask {
     Pick(mpsc::Sender<Vec<PathBuf>>),
+    Folder(mpsc::Sender<Option<PathBuf>>),
     Show,
 }
 
@@ -42,6 +43,12 @@ pub fn run(app: Arc<App>, ready: impl FnOnce()) -> Result<(), Box<dyn std::error
         rx.recv().unwrap_or_default()
     }));
     let proxy = std::sync::Mutex::new(events.create_proxy());
+    let _ = app.pick_folder.set(Box::new(move || {
+        let (tx, rx) = mpsc::channel();
+        let _ = proxy.lock().unwrap().send_event(Ask::Folder(tx));
+        rx.recv().unwrap_or_default()
+    }));
+    let proxy = std::sync::Mutex::new(events.create_proxy());
     let _ = app.show_window.set(Box::new(move || drop(proxy.lock().unwrap().send_event(Ask::Show))));
 
     let mut context = WebContext::new(Some(store::home().join("webview")));
@@ -53,13 +60,13 @@ pub fn run(app: Arc<App>, ready: impl FnOnce()) -> Result<(), Box<dyn std::error
             std::thread::spawn(move || {
                 let path = request.uri().path();
                 let (code, kind, body) = if path == "/ui-api" {
-                    (200, "application/json", ui_request(&backend, request.body()))
-                } else if let Some((kind, text)) = ui_file(path) {
-                    (200, kind, text.to_string())
+                    (200, "application/json", ui_request(&backend, request.body()).into_bytes().into())
+                } else if let Some((kind, text)) = ui_file(&backend, path) {
+                    (200, kind, text)
                 } else {
-                    (404, "text/plain", String::new())
+                    (404, "text/plain", Default::default())
                 };
-                responder.respond(Response::builder().status(code).header(CONTENT_TYPE, kind).body(body.into_bytes()).unwrap());
+                responder.respond(Response::builder().status(code).header(CONTENT_TYPE, kind).body(body).unwrap());
             });
         })
         .with_navigation_handler(|url| url.starts_with("thr://localhost/") || url.starts_with("http://thr.localhost/"))
@@ -91,6 +98,9 @@ pub fn run(app: Arc<App>, ready: impl FnOnce()) -> Result<(), Box<dyn std::error
             Event::UserEvent(Ask::Pick(tx)) => {
                 let files = rfd::FileDialog::new().set_parent(&window).add_filter("THR 音色", &["thrl6p"]).pick_files();
                 let _ = tx.send(files.unwrap_or_default());
+            }
+            Event::UserEvent(Ask::Folder(tx)) => {
+                let _ = tx.send(rfd::FileDialog::new().set_parent(&window).set_title("谱和音色放在哪个文件夹？").pick_folder());
             }
             _ => {}
         }

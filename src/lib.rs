@@ -15,6 +15,7 @@ pub mod error;
 pub mod mcp;
 pub mod patch;
 pub mod preset;
+pub mod score;
 pub mod sim;
 pub mod store;
 pub mod symbols150;

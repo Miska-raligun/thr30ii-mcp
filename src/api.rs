@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::error::Error;
 use crate::store;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
@@ -11,16 +12,25 @@ use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const MAX_BODY: u64 = 64 * 1024;
-pub const UI: [(&str, &str, &str); 3] = [
-    ("index.html", "text/html; charset=utf-8", include_str!("../ui/index.html")),
-    ("style.css", "text/css; charset=utf-8", include_str!("../ui/style.css")),
-    ("app.js", "text/javascript; charset=utf-8", include_str!("../ui/app.js")),
+pub const UI: [(&str, &str, &[u8]); 7] = [
+    ("index.html", "text/html; charset=utf-8", include_bytes!("../ui/index.html")),
+    ("style.css", "text/css; charset=utf-8", include_bytes!("../ui/style.css")),
+    ("app.js", "text/javascript; charset=utf-8", include_bytes!("../ui/app.js")),
+    ("score.js", "text/javascript; charset=utf-8", include_bytes!("../ui/score.js")),
+    // 显示和播放谱的 alphaTab，以及它的字体和音源，许可证见 licenses/
+    ("vendor/alphatab.js", "text/javascript; charset=utf-8", include_bytes!("../ui/vendor/alphatab.js")),
+    ("vendor/Bravura.woff2", "font/woff2", include_bytes!("../ui/vendor/Bravura.woff2")),
+    ("vendor/sonivox.sf3", "application/octet-stream", include_bytes!("../ui/vendor/sonivox.sf3")),
 ];
 
-pub fn ui_file(path: &str) -> Option<(&'static str, &'static str)> {
+/// 界面的文件；score/3 是谱架上的第 3 份谱。
+pub fn ui_file(app: &App, path: &str) -> Option<(&'static str, Cow<'static, [u8]>)> {
     let name = path.split('?').next()?.trim_start_matches("/dev").trim_start_matches('/');
     let name = if name.is_empty() { "index.html" } else { name };
-    UI.iter().find(|(n, _, _)| *n == name).map(|(_, kind, body)| (*kind, *body))
+    if let Some(i) = name.strip_prefix("score/") {
+        return Some(("application/octet-stream", app.score_bytes(i.parse().ok()?)?.into()));
+    }
+    UI.iter().find(|(n, _, _)| *n == name).map(|(_, kind, body)| (*kind, (*body).into()))
 }
 
 /// 界面发来的 [方法, [参数]]。
@@ -41,9 +51,9 @@ pub fn body(request: &mut Request) -> Option<Vec<u8>> {
     (data.len() as u64 <= MAX_BODY).then_some(data)
 }
 
-pub fn reply(request: Request, code: u16, kind: &str, text: String) {
+pub fn reply(request: Request, code: u16, kind: &str, text: impl Into<Vec<u8>>) {
     let header = Header::from_bytes("Content-Type", kind).unwrap();
-    let _ = request.respond(Response::from_string(text).with_status_code(code).with_header(header));
+    let _ = request.respond(Response::from_data(text).with_status_code(code).with_header(header));
 }
 
 pub fn local_host(request: &Request, port: u16) -> bool {
@@ -96,15 +106,15 @@ pub fn serve_ui(server: Server, app: Arc<App>) {
     each(server, move |mut request| {
         let own = header(&request, "Origin").is_none_or(|o| o == format!("http://localhost:{port}") || o == format!("http://127.0.0.1:{port}"));
         if !local_host(&request, port) || !own {
-            return reply(request, 403, "text/plain", "Forbidden".into());
+            return reply(request, 403, "text/plain", "Forbidden");
         }
         if *request.method() == Method::Post {
             let data = body(&mut request).unwrap_or_default();
             return reply(request, 200, "application/json", ui_request(&app, &data));
         }
-        match ui_file(request.url()) {
-            Some((kind, text)) => reply(request, 200, kind, text.into()),
-            None => reply(request, 404, "text/plain", "Not found".into()),
+        match ui_file(&app, request.url()) {
+            Some((kind, text)) => reply(request, 200, kind, text),
+            None => reply(request, 404, "text/plain", "Not found"),
         }
     });
 }

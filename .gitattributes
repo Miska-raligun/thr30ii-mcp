@@ -2,3 +2,4 @@
 *.bat text eol=crlf
 *.res binary
 *.icns binary
+ui/vendor/* -text

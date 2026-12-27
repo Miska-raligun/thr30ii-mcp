@@ -278,6 +278,59 @@ fn everything() {
     assert_eq!(a.ok("amp_status", json!({}))["max_master"], 70.0);
     assert_eq!(store::max_master(), 70.0);
 
+    // 打开谱就换上它的音色；同一首歌换版本不动；自己点过的下次还用；关掉谱不动
+    let songs = store::home().join("songs");
+    let presets: Vec<_> = store::library().into_iter().filter(|(n, _)| !n.starts_with('★')).map(|(_, p)| p).collect();
+    for (from, to) in [(0, "甲/音色/Yamaha THR/音色X-甲-SOLO.thrl6p"), (1, "甲/音色/Yamaha THR/音色X-甲-节奏.thrl6p"), (2, "乙/乙.thrl6p")] {
+        std::fs::create_dir_all(songs.join(to).parent().unwrap()).unwrap();
+        let text = std::fs::read_to_string(&presets[from]).unwrap() + &" ".repeat(from); // 内容相同的会被当成重复
+        std::fs::write(songs.join(to), text).unwrap();
+    }
+    for score in ["甲/甲.gp", "甲/甲 教学版.gp", "乙/乙.gp5"] {
+        std::fs::write(songs.join(score), "").unwrap();
+    }
+    store::save_setting("scores_dir", json!(songs)).unwrap();
+    ui("follow", json!([true]));
+    let titles = Arc::new(Mutex::new(vec!["Guitar Pro 8".to_string()]));
+    let seen = titles.clone();
+    app.follow_scores(true, move || seen.lock().unwrap().clone());
+    let open = |title: &str| *titles.lock().unwrap() = vec![title.to_string()];
+    let page = |want: Value| {
+        for _ in 0..50 {
+            if ui("boot", json!([]))["score"] == want {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("score is {}, not {want}", ui("boot", json!([]))["score"]);
+    };
+    open("甲");
+    assert_eq!(settle("loaded")[1], "音色X-甲-节奏");
+    page(json!({"title": "甲", "now": 0, "tones": ["节奏", "SOLO"]}));
+    open("甲 教学版 - Guitar Pro 8");
+    page(json!({"title": "甲 教学版", "now": 0, "tones": ["节奏", "SOLO"]}));
+    assert_eq!(ui("score_tone", json!([1])), Value::Null);
+    assert_eq!(settle("loaded")[1], "音色X-甲-SOLO");
+    open("乙");
+    assert_eq!(settle("loaded")[1], "乙");
+    open("甲 教学版");
+    assert_eq!(settle("loaded")[1], "音色X-甲-SOLO", "记得上次点的");
+    open("Guitar Pro 8");
+    page(Value::Null);
+    // 在程序里打开谱，效果一样，而且不受 Guitar Pro 影响
+    let shelf = ui("scores", json!([]));
+    let names: Vec<_> = shelf["scores"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    let number = names.iter().position(|n| *n == "乙.gp5").unwrap();
+    assert_eq!((shelf["scores"][number]["tones"].clone(), shelf["scores"][number]["place"].clone()), (json!(true), json!("乙")));
+    assert_eq!(ui("open_score", json!([number])), json!({}));
+    assert_eq!(settle("loaded")[1], "乙");
+    page(json!({"title": "乙", "now": 0, "tones": ["乙"]}));
+    assert_eq!(app.score_bytes(number), Some(vec![]));
+    assert_eq!(app.score_bytes(99), None);
+    ui("close_score", json!([]));
+    page(Value::Null);
+    ui("follow", json!([false]));
+
     // 本机接口拒绝没有口令的请求和来自网页的请求
     let (token, status) = (store::token(false).unwrap(), r#"{"method":"status"}"#);
     let good = format!("POST /api HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-THR-Token: {token}\r\n");

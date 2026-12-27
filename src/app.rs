@@ -4,11 +4,13 @@ use crate::control::{self, AMPS, CABINETS, clean_name};
 use crate::error::{Result, control as invalid};
 use crate::preset::{self, MODEL_PARAMS};
 use crate::worker::{Opener, Worker};
+use crate::score::{self, Score};
 use crate::{ai, store};
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 type Hook<T> = OnceLock<Box<dyn Fn() -> T + Send + Sync>>;
 
@@ -16,7 +18,17 @@ pub struct App {
     pub worker: Worker,
     /// 由窗口提供：选文件，以及把窗口带到前面。
     pub pick_files: Hook<Vec<PathBuf>>,
+    pub pick_folder: Hook<Option<PathBuf>>,
     pub show_window: Hook<()>,
+    /// 正在练的谱和选中的音色。following 表示这个平台能识别看谱软件。
+    score: Mutex<Option<(Score, Option<usize>)>>,
+    following: AtomicBool,
+    /// 等音箱连上后要换上的音色。
+    waiting: Mutex<Option<usize>>,
+    /// 谱是在程序里打开的，不受 Guitar Pro 有没有开着影响。
+    inside: AtomicBool,
+    /// 谱架上的谱，按 scores 返回的顺序。
+    books: Mutex<Vec<PathBuf>>,
     thinking: AtomicBool,
     /// 内置 AI 这一轮的调音过程
     turns: Mutex<Vec<ai::Turn>>,
@@ -40,7 +52,8 @@ fn plain(name: &str) -> String {
 
 impl App {
     pub fn new(opener: Opener) -> App {
-        App { worker: Worker::new(opener), pick_files: OnceLock::new(), show_window: OnceLock::new(), thinking: false.into(), turns: Default::default() }
+        App { worker: Worker::new(opener), pick_files: OnceLock::new(), pick_folder: OnceLock::new(), show_window: OnceLock::new(), score: Mutex::new(None),
+              following: false.into(), waiting: Mutex::new(None), inside: false.into(), books: Default::default(), thinking: false.into(), turns: Default::default() }
     }
 
     fn import(&self, paths: &[String], who: &str) -> (Vec<String>, Map<String, Value>) {
@@ -135,7 +148,7 @@ impl App {
                 let models: Map<String, Value> = MODEL_PARAMS.iter().map(|(m, p)| (m.to_string(), json!(p))).collect();
                 let (state, message) = shared.status();
                 Ok(json!({"amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
-                          "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "cursor": cursor}))
+                          "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "follow": self.follow_config(), "score": self.score_view(), "cursor": cursor}))
             }
             "poll" => Ok(json!(shared.events_since(arg(0).as_u64().unwrap_or(0) as usize))),
             "set_param" => {
@@ -161,7 +174,7 @@ impl App {
             }
             "undo" => {
                 if !shared.can_undo.load(SeqCst) {
-                    return invalid("AI 还没改过，没什么可撤销的");
+                    return invalid("没什么可撤销的");
                 }
                 if let Some(t) = self.turns.lock().unwrap().iter_mut().rfind(|t| !t.undone) {
                     t.undone = true;
@@ -195,6 +208,59 @@ impl App {
                 self.thinking.store(false, SeqCst);
                 result
             }
+            "follow" => {
+                store::save_setting("follow_scores", json!(arg(0) == true)).or_else(|e| invalid(format!("设置没存上：{e}")))?;
+                Ok(self.follow_config())
+            }
+            "pick_scores" => {
+                if let Some(folder) = self.pick_folder.get().and_then(|pick| pick()) {
+                    for (key, value) in [("scores_dir", json!(folder)), ("follow_scores", json!(true))] {
+                        store::save_setting(key, value).or_else(|e| invalid(format!("设置没存上：{e}")))?;
+                    }
+                }
+                Ok(self.follow_config())
+            }
+            "scores" => {
+                let folder = store::settings().get("scores_dir").and_then(Value::as_str).map(PathBuf::from);
+                let books = folder.as_ref().map(|f| score::books(f)).unwrap_or_default();
+                let list: Vec<_> = books.iter().map(|b| {
+                    let place = b.path.parent().and_then(|p| p.strip_prefix(folder.as_ref()?).ok()).unwrap_or(Path::new(""));
+                    json!({"name": b.path.file_name().unwrap_or_default().to_string_lossy(), "place": place.to_string_lossy(), "tones": b.has_tones, "locked": b.locked})
+                }).collect();
+                *self.books.lock().unwrap() = books.into_iter().map(|b| b.path).collect();
+                Ok(json!({"folder": folder, "scores": list}))
+            }
+            "open_score" => {
+                let Some(path) = self.book(arg(0).as_u64().unwrap_or(u64::MAX) as usize) else { return invalid("谱架变了，重新选一次") };
+                if arg(1) == true {
+                    return if score::open_outside(&path) { Ok(json!({})) } else { invalid("没能打开。这份谱要用 Guitar Pro 看") };
+                }
+                let folder = store::settings().get("scores_dir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_default();
+                self.inside.store(true, SeqCst);
+                self.turn_page(Some(score::at(&folder, &store::presets_dir(), &path)));
+                Ok(json!({}))
+            }
+            "close_score" => {
+                if self.inside.swap(false, SeqCst) {
+                    self.turn_page(None);
+                }
+                Ok(Value::Null)
+            }
+            "score_tone" => {
+                let i = arg(0).as_u64().unwrap_or(u64::MAX) as usize;
+                let (title, path) = {
+                    let now = self.score.lock().unwrap();
+                    let Some((score, tone)) = now.as_ref().and_then(|(s, _)| Some((s, s.tones.get(i)?))) else { return invalid("谱已经换了") };
+                    (score.title.clone(), tone.path.clone())
+                };
+                self.load_file(&path)?;
+                // 记住选择，下次打开这首谱直接用它
+                let mut chosen = store::settings().get("score_tones").and_then(Value::as_object).cloned().unwrap_or_default();
+                chosen.insert(title, json!(path));
+                let _ = store::save_setting("score_tones", chosen.into());
+                self.choose(i);
+                Ok(Value::Null)
+            }
             "ai_chat" => Ok(self.chat()),
             "ai_new" => {
                 self.new_chat();
@@ -204,6 +270,108 @@ impl App {
             "ai_forget" => ai::forget_key(),
             _ => invalid(format!("Unknown method {method:?}.")),
         }
+    }
+
+    fn follow_config(&self) -> Value {
+        let s = store::settings();
+        json!({"supported": self.following.load(SeqCst), "on": s.get("follow_scores") == Some(&json!(true)), "folder": s.get("scores_dir")})
+    }
+
+    fn book(&self, i: usize) -> Option<PathBuf> {
+        self.books.lock().unwrap().get(i).cloned()
+    }
+
+    pub fn score_bytes(&self, i: usize) -> Option<Vec<u8>> {
+        std::fs::read(self.book(i)?).ok()
+    }
+
+    fn score_view(&self) -> Value {
+        self.score.lock().unwrap().as_ref().map_or(Value::Null, |(s, now)| {
+            json!({"title": s.title, "now": now, "tones": s.tones.iter().map(|t| &t.label).collect::<Vec<_>>()})
+        })
+    }
+
+    fn set_score(&self, score: Option<(Score, Option<usize>)>) {
+        *self.score.lock().unwrap() = score;
+        self.worker.shared.emit(json!(["score", self.score_view()]));
+    }
+
+    fn choose(&self, i: usize) {
+        if let Some((_, now)) = self.score.lock().unwrap().as_mut() {
+            *now = Some(i);
+        }
+        self.worker.shared.emit(json!(["score", self.score_view()]));
+    }
+
+    /// 换上谱旁边的音色。主音量总是保持不变：下载来的音色音量高低不一。
+    fn load_file(&self, path: &Path) -> Result<()> {
+        let preset = preset::read(path)?;
+        control::check_preset(&preset)?;
+        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        self.worker.submit(move |c| c.load(&preset, &name, true))?;
+        self.new_chat();
+        Ok(())
+    }
+
+    /// 盯着看谱软件，换了谱就换音色。titles 返回它现在的窗口标题，supported 表示这个平台认得出。
+    pub fn follow_scores(self: &Arc<App>, supported: bool, titles: impl Fn() -> Vec<String> + Send + 'static) {
+        self.following.store(supported, SeqCst);
+        let app = self.clone();
+        std::thread::spawn(move || {
+            let (mut before, mut done) = (vec![], None);
+            while !app.worker.shared.stopping.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(500));
+                let config = app.follow_config();
+                let folder = config["folder"].as_str().filter(|_| config["on"] == true).map(str::to_string);
+                let now = (folder, titles());
+                let steady = std::mem::replace(&mut before, vec![now.clone()]) == [now.clone()];
+                // 停稳了再找，快速切换标签时不会来回换
+                if steady && done.as_ref() != Some(&now) {
+                    let found = now.0.as_ref().and_then(|f| score::find(Path::new(f), &store::presets_dir(), &now.1));
+                    if found.is_some() {
+                        app.inside.store(false, SeqCst);
+                    }
+                    if !app.inside.load(SeqCst) {
+                        app.turn_page(found);
+                    }
+                    done = Some(now);
+                }
+                if !app.worker.connected() || app.thinking.load(SeqCst) {
+                    continue;
+                }
+                let next = app.waiting.lock().unwrap().take();
+                if let Some(i) = next {
+                    let path = app.score.lock().unwrap().as_ref().and_then(|(s, _)| Some(s.tones.get(i)?.path.clone()));
+                    match path.map(|p| app.load_file(&p)) {
+                        Some(Ok(())) => app.choose(i),
+                        Some(Err(e)) => app.worker.shared.emit(json!(["note", format!("这首谱的音色换不上：{e}")])),
+                        None => {}
+                    }
+                }
+            }
+        });
+    }
+
+    /// 谱变了：更新界面，记下要换上的音色。同一首歌的不同版本之间切换时不动音色。
+    fn turn_page(&self, found: Option<Score>) {
+        let old = self.score.lock().unwrap().clone();
+        let Some(new) = found else {
+            if old.is_some() {
+                self.set_score(None);
+            }
+            *self.waiting.lock().unwrap() = None;
+            return;
+        };
+        if let Some((score, now)) = &old && (score.tones == new.tones && !new.tones.is_empty() || *score == new) {
+            if score.title != new.title {
+                self.set_score(Some((new, *now)));
+            }
+            return;
+        }
+        let chosen = store::settings().get("score_tones").and_then(|c| c.get(&new.title)).and_then(Value::as_str).map(PathBuf::from);
+        let pick = new.tones.iter().position(|t| Some(&t.path) == chosen.as_ref()).or((!new.tones.is_empty()).then_some(0));
+        self.set_score(Some((new, None)));
+        *self.waiting.lock().unwrap() = pick;
     }
 
     fn new_chat(&self) {

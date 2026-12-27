@@ -215,7 +215,7 @@ function ask(title, text, input = null) {
 }
 $('#dialog input').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#dialog').close('yes') } }
 $('#save').onclick = async () => {
-  const name = await ask('给这个音色起个名字', '会存到这台电脑上，不会改动音箱里的记忆。', $('#ticket strong').textContent.replace(/^(★ |\d+\. )/, ''))
+  const name = await ask('给这个音色起个名字', '会存到这台电脑上，不会改动音箱里的记忆。', (score && !score.tones.length ? score.title : $('#ticket strong').textContent).replace(/^(★ |\d+\. )/, ''))
   if (!name || name === true) return
   const r = await run('save', name, false)
   if (r && r.exists && await ask('已经有这个名字了', `要覆盖“${r.exists}”吗？`)) run('save', name, true)
@@ -227,6 +227,19 @@ $('#import').onclick = async () => {
 $('#undo').onclick = async () => { await run('undo'); showChat() }
 $('#restore').onclick = async () => { await run('restore'); showChat() }
 $('#search').oninput = drawList
+// ---- 跟谱换音色 ----
+let score = null
+function showScore(s) {
+  score = s; const box = $('#score'); box.hidden = !s; if (!s) return
+  $('strong', box).textContent = s.title; $('strong', box).title = s.title
+  $('div', box).replaceChildren(...(s.tones.length ? s.tones.map((text, i) => el('button', { className: i === s.now ? 'now' : '', textContent: text, title: '换成它，以后打开这首谱也用它', onclick: async () => { await run('score_tone', i); showChat() } }))
+    : [el('p', { textContent: '这首谱没配音色。调好后点“存当前音色”，用谱名保存，下次就会自动换。' })]))
+}
+function showFollow(f) {
+  $('#followRow').hidden = !f.supported; $('#follow').checked = f.on && !!f.folder; $('#scoresDir').title = f.folder || '还没选'; $('#scoresDir').textContent = f.folder ? '换文件夹' : '选文件夹'
+}
+$('#follow').onchange = async e => { const on = e.target.checked, r = await run(on && $('#scoresDir').textContent === '选文件夹' ? 'pick_scores' : 'follow', on); if (r) showFollow(r) }
+$('#scoresDir').onclick = async () => { const r = await run('pick_scores'); if (r) showFollow(r) }
 // ---- 内置 AI ----
 let ai = {}
 const SERVICE = {
@@ -292,6 +305,7 @@ const HANDLE = {
     if (unit === 'GuitarProc' && /Enable$/.test(param)) { const p = pedals[param.replace('Enable', '')]; if (p) p.power(!!value) }
     else if (param === 'SpkSimType') setCab(Math.round(value)); else { show(`${unit}.${param}`, value); feel() }
   },
+  score(s) { showScore(s); showChat() },
   library(text, names) { presets = names; drawList(); toast(text) }, saved(name, names) { presets = names; drawList(); toast(`存好了：${name}`) },
   loaded(name, skipped) { waiting = ''; current = presets.includes(name) ? name : ''; showCard([name, '']); drawList(); hop(); say(LINES.load, true); if (skipped.length) toast(`有 ${skipped.length} 项音箱没接受：${skipped.join('、')}`) },
   error: text => { waiting = ''; drawList(); toast(text) }, note: toast,
@@ -307,7 +321,7 @@ async function start() {
   buildPedal('FX1', ['RedComp']); buildPedal('FX2', ['StereoSquareChorus', 'L6Flanger', 'Phaser', 'BiasTremolo']); buildPedal('FX3', ['TapeEcho', 'L6DigitalDelay']); buildPedal('FX4', ['StandardSpring', 'LargePlate1', 'ReallyLargeHall', 'SmallRoom1']); buildPedal('Gate', ['gate'])
   $('#limit').append(...Array.from({ length: 10 }, (_, i) => el('option', { textContent: (i + 1) * 10 }))); $('#limit').value = Math.round(info.limit / 10) * 10; $('#limit').onchange = e => run('set_limit', +e.target.value)
   $('.flames').append(...Array.from({ length: 16 }, () => { const i = el('i'); i.style.animationDelay = -Math.random() + 's'; return i }))
-  mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); showChat(info.chat); drawList()
+  mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); showChat(info.chat); showFollow(info.follow); showScore(info.score); drawList()
   let cursor = info.cursor
   for (;;) {
     try { const [next, events] = await api('poll', cursor); cursor = next; for (const [kind, ...args] of events) if (HANDLE[kind]) HANDLE[kind](...args) } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 1000)) }

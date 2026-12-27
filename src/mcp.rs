@@ -85,7 +85,7 @@ on=true as well. Changing an effect's type loads that type's default settings, e
              object(json!({"name": {"type": "string"}, "keep_master": {"type": "boolean", "default": true, "description": "Keep the current master volume instead of the preset's"}}), &["name"]), &change(false, true)),
         tool("import_presets", "Copy .thrl6p preset files (exported by THR Remote or downloaded) into the preset library.\n\nDoesn't change the sound: call load_preset with a \
 returned name to play it. Existing presets are never overwritten.", object(json!({"path": string("Full path of a .thrl6p file, or a folder of them")}), &["path"]), &change(false, true)),
-        tool("undo", "Go back to the tone before the last change made through this server. Can be repeated.", none(), &change(false, false)),
+        tool("undo", "Go back to the tone before the last change made here or preset loaded in the app. Can be repeated.", none(), &change(false, false)),
         tool("save_tone", "Save the current tone to the computer as a preset. Doesn't touch the amp's user memories.",
              object(json!({"name": {"type": "string"}, "overwrite": {"type": "boolean", "default": false}}), &["name"]), &change(true, false)),
     ])
@@ -234,18 +234,18 @@ pub fn run_http() -> std::result::Result<(), String> {
     api::each(api::bind(port)?, move |mut request| {
         // 网页带着 Origin 来，一律拒绝，免得随便一个网站就能控制音箱
         if !api::local_host(&request, port) || api::header(&request, "Origin").is_some() {
-            return api::reply(request, 403, "text/plain", "Forbidden".into());
+            return api::reply(request, 403, "text/plain", "Forbidden");
         }
         if request.url().split('?').next() != Some("/mcp") {
-            return api::reply(request, 404, "text/plain", "Not found".into());
+            return api::reply(request, 404, "text/plain", "Not found");
         }
         if *request.method() != Method::Post {
-            return api::reply(request, 405, "text/plain", "Method not allowed".into());
+            return api::reply(request, 405, "text/plain", "Method not allowed");
         }
         match api::body(&mut request).map(|b| answer(&b)) {
             Some(Some(text)) => api::reply(request, 200, "application/json", text),
             Some(None) => api::reply(request, 202, "application/json", String::new()),
-            None => api::reply(request, 413, "text/plain", "Too large".into()),
+            None => api::reply(request, 413, "text/plain", "Too large"),
         }
     });
     loop {

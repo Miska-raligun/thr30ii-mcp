@@ -41,16 +41,37 @@
     <div class="flames" aria-hidden="true"></div>
   </section>
   <section class="board" id="board" aria-label="效果器"></section>
+  <section class="practice" id="practice" aria-label="谱架" hidden>
+    <header>
+      <button id="toStage">← 回舞台</button><button id="toShelf" hidden>换一份谱</button>
+      <strong id="scoreTitle">谱架</strong>
+      <input id="scoreSearch" type="search" placeholder="搜谱" aria-label="搜谱"><button id="shelfDir">选文件夹</button>
+    </header>
+    <ul id="shelf"></ul>
+    <div class="sheet" id="sheet" hidden><div id="tab"></div></div>
+    <footer id="player" hidden>
+      <button class="go" id="play" disabled>加载中…</button><button id="rewind" title="回到开头（或选段的开头）">⏮</button>
+      <span id="clock">0:00 / 0:00</span>
+      <label>速度 <select id="speed"></select></label>
+      <label>看 <select id="track"></select></label>
+      <label title="声音从电脑默认的扬声器出来">伴奏 <input type="range" id="volume" min="0" max="1" step="0.05" value="0.8"></label>
+      <label id="sourceRow" hidden>声音 <select id="source"><option value="3">原声伴奏</option><option value="2">合成音</option></select></label>
+      <span class="toggles"><button id="mute" aria-pressed="false" title="关掉你看的这一轨，自己弹">这轨我来弹</button><button id="loop" aria-pressed="false" title="先在谱上拖选一段">循环</button><button id="click" aria-pressed="false">节拍器</button><button id="countIn" aria-pressed="false">预备拍</button></span>
+    </footer>
+  </section>
 </main>
 <nav class="setlist" aria-label="音色库">
+  <button class="go" id="practiceOpen">打开谱，跟着练</button>
+  <section class="score" id="score" hidden><small>正在练</small><strong></strong><div></div></section>
   <h2>节目单</h2>
   <input id="search" type="search" placeholder="搜音色" aria-label="搜音色">
   <ul id="presets"></ul>
+  <div class="opt" id="followRow" hidden><label class="opt"><input type="checkbox" id="follow"> 跟着 Guitar Pro 换音色</label><button type="button" id="scoresDir">选文件夹</button></div>
   <label class="opt"><input type="checkbox" id="keep" checked> 换音色时保持主音量</label>
   <label class="opt">AI 主音量上限 <select id="limit"></select></label>
   <div class="actions">
     <button id="import">导入音色</button><button id="save">存当前音色</button>
-    <button id="undo">撤销 AI</button><button id="restore">回到开场</button>
+    <button id="undo">撤销</button><button id="restore">回到开场</button>
   </div>
 </nav>
 <div class="toast" id="toast" role="status"></div>
@@ -67,5 +88,6 @@
   <p class="fine" id="aiHint"></p>
   <div><button type="button" id="aiForget">删掉密钥</button><button value="no" formnovalidate>算了</button><button value="yes" class="go">保存</button></div></form></dialog>
 <script src="app.js"></script>
+<script src="score.js"></script>
 </body>
 </html>
