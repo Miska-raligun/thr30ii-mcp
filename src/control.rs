@@ -208,22 +208,21 @@ fn merge_effect(data: &mut Value, name: &str, types: Types, value: &Map<String, 
 /// 音箱回复“收到”不等于真的生效，所以以读回的音色为准。
 pub fn send(thr: &mut Thr, preset: &Value, current: &crate::patch::Patch, hold_master: Option<f64>) -> Result<Vec<String>> {
     let mut steps = preset::plan(preset, current, hold_master);
-    let mut rejected = BTreeSet::new();
-    for _ in 0..3 {
+    for round in 0..3 {
+        let mut refused = BTreeSet::new();
         for step in &steps {
             if !send_step(thr, step)? {
-                rejected.insert(step.label());
+                refused.insert(step.label());
             }
         }
+        // 以读回的结果为准：音箱说收到不一定生效，说没收到也可能是上一条迟到的回应
         steps = preset::plan(preset, &thr.read_tone()?, hold_master);
-        steps.retain(|s| !rejected.contains(&s.label()));
-        if steps.is_empty() {
+        if steps.is_empty() || (round > 0 && steps.iter().all(|s| refused.contains(&s.label()))) {
             break;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    rejected.extend(steps.iter().map(|s| s.label()));
-    Ok(rejected.into_iter().collect())
+    Ok(steps.iter().map(|s| s.label()).collect::<BTreeSet<_>>().into_iter().collect())
 }
 
 /// 发送一条；超时会重发一次。返回音箱是否接受。
