@@ -200,7 +200,7 @@ function drawList() {
     const li = el('li', { className: name === current ? 'now' : name === waiting ? 'busy' : '' }, el('button', { textContent: name, title: '点一下就换：' + name, onclick: () => load(name) })); return li
   }) : [el('li', { className: 'empty', textContent: presets.length ? '没有这个节目，换个词试试。' : '还没有音色，点下面的“导入音色”。' })]))
 }
-async function load(name) { waiting = name; drawList(); if (!await run('load', name, $('#keep').checked)) { waiting = ''; drawList() } }
+async function load(name) { waiting = name; drawList(); if (!await run('load', name, $('#keep').checked)) { waiting = ''; drawList() } showChat() }
 
 // ---- 操作 ----
 let toastTimer
@@ -224,8 +224,8 @@ $('#import').onclick = async () => {
   const r = await run('import_files'); if (!r) return
   const bad = Object.entries(r.failed || {}); if (bad.length) ask('有文件没能导入', bad.map(([f, why]) => `${f}\n${why}`).join('\n\n'))
 }
-$('#undo').onclick = () => run('undo')
-$('#restore').onclick = () => run('restore')
+$('#undo').onclick = async () => { await run('undo'); showChat() }
+$('#restore').onclick = async () => { await run('restore'); showChat() }
 $('#search').oninput = drawList
 // ---- 内置 AI ----
 let ai = {}
@@ -261,6 +261,15 @@ $('#aiModel').onfocus = () => $('#aiModel').select()
 $('#aiSetup').onclick = setupAI
 $('#aiForget').onclick = async () => { const r = await run('ai_forget'); if (r) { ai = r; $('#aiDialog').close('no'); toast('密钥删掉了') } }
 $('#aiDialog form').onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('#aiDialog').close('yes') } }
+// 正在改的音色：接着说就在它上面改，点“换一首”从头来
+async function showChat(title) {
+  if (title === undefined) title = await api('ai_chat').catch(() => null)
+  if (typeof title !== 'string') title = ''
+  $('#songLabel').textContent = title ? '还想怎么改？' : '今天想弹什么？'; $('#songLabel').title = title; $('#aiNew').hidden = !title
+  $('#song').placeholder = title ? '接着说，比如“高音加一点”' : '歌名加歌手，或者“再温暖一点，混响大些”'
+  if (!$('#aiGo').disabled) $('#aiGo').textContent = title ? '接着调' : '替我调'
+}
+$('#aiNew').onclick = async () => { await run('ai_new'); await showChat(); $('#song').focus() }
 $('#song').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#request').requestSubmit() } }
 $('#request').onsubmit = async e => {
   e.preventDefault(); const go = $('#aiGo'), wish = $('#song').value.trim()
@@ -271,7 +280,7 @@ $('#request').onsubmit = async e => {
   go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
   let n = 0; const timer = setInterval(() => { go.textContent = `正在琢磨… ${++n} 秒`; if (n % 8 === 0) say(LINES.think, true) }, 1000); go.textContent = '正在琢磨…'
   const r = await run('ai', wish)
-  clearInterval(timer); go.disabled = false; go.textContent = '替我调'; document.body.classList.remove('thinking')
+  clearInterval(timer); go.disabled = false; await showChat(); document.body.classList.remove('thinking')
   if (!r) return say(LINES.stuck, true)
   $('#song').value = ''; const missed = r.not_accepted_by_amp || []
   if (missed.length) toast(`有 ${missed.length} 项音箱没接受：${missed.join('、')}`); else if (r.warnings) toast('主音量已按你设的上限压住')
@@ -298,7 +307,7 @@ async function start() {
   buildPedal('FX1', ['RedComp']); buildPedal('FX2', ['StereoSquareChorus', 'L6Flanger', 'Phaser', 'BiasTremolo']); buildPedal('FX3', ['TapeEcho', 'L6DigitalDelay']); buildPedal('FX4', ['StandardSpring', 'LargePlate1', 'ReallyLargeHall', 'SmallRoom1']); buildPedal('Gate', ['gate'])
   $('#limit').append(...Array.from({ length: 10 }, (_, i) => el('option', { textContent: (i + 1) * 10 }))); $('#limit').value = Math.round(info.limit / 10) * 10; $('#limit').onchange = e => run('set_limit', +e.target.value)
   $('.flames').append(...Array.from({ length: 16 }, () => { const i = el('i'); i.style.animationDelay = -Math.random() + 's'; return i }))
-  mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); drawList()
+  mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); showChat(info.chat); drawList()
   let cursor = info.cursor
   for (;;) {
     try { const [next, events] = await api('poll', cursor); cursor = next; for (const [kind, ...args] of events) if (HANDLE[kind]) HANDLE[kind](...args) } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 1000)) }

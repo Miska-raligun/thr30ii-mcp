@@ -18,7 +18,8 @@ pub struct App {
     pub pick_files: Hook<Vec<PathBuf>>,
     pub show_window: Hook<()>,
     thinking: AtomicBool,
-    last_wish: Mutex<String>,
+    /// 内置 AI 这一轮的调音过程
+    turns: Mutex<Vec<ai::Turn>>,
 }
 
 fn text(v: &Value) -> &str {
@@ -39,7 +40,7 @@ fn plain(name: &str) -> String {
 
 impl App {
     pub fn new(opener: Opener) -> App {
-        App { worker: Worker::new(opener), pick_files: OnceLock::new(), show_window: OnceLock::new(), thinking: false.into(), last_wish: Default::default() }
+        App { worker: Worker::new(opener), pick_files: OnceLock::new(), show_window: OnceLock::new(), thinking: false.into(), turns: Default::default() }
     }
 
     fn import(&self, paths: &[String], who: &str) -> (Vec<String>, Map<String, Value>) {
@@ -134,7 +135,7 @@ impl App {
                 let models: Map<String, Value> = MODEL_PARAMS.iter().map(|(m, p)| (m.to_string(), json!(p))).collect();
                 let (state, message) = shared.status();
                 Ok(json!({"amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
-                          "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "cursor": cursor}))
+                          "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "cursor": cursor}))
             }
             "poll" => Ok(json!(shared.events_since(arg(0).as_u64().unwrap_or(0) as usize))),
             "set_param" => {
@@ -150,19 +151,21 @@ impl App {
                 let Some((_, path)) = store::library().into_iter().find(|(n, _)| *n == name) else { return invalid("这个音色文件不见了") };
                 let preset = preset::read(&path)?;
                 control::check_preset(&preset)?;
-                self.forget_wish();
+                self.new_chat();
                 self.worker.submit(move |c| c.load(&preset, &name, keep))
             }
             "restore" => {
                 let Some(preset) = shared.original.lock().unwrap().clone() else { return invalid("还没连上音箱") };
-                self.forget_wish();
+                self.new_chat();
                 self.worker.submit(move |c| c.load(&preset, "刚连接时的音色", false))
             }
             "undo" => {
                 if !shared.can_undo.load(SeqCst) {
                     return invalid("AI 还没改过，没什么可撤销的");
                 }
-                self.forget_wish();
+                if let Some(t) = self.turns.lock().unwrap().iter_mut().rfind(|t| !t.undone) {
+                    t.undone = true;
+                }
                 self.worker.submit(|c| c.undo())
             }
             "save" => {
@@ -192,14 +195,24 @@ impl App {
                 self.thinking.store(false, SeqCst);
                 result
             }
+            "ai_chat" => Ok(self.chat()),
+            "ai_new" => {
+                self.new_chat();
+                Ok(self.chat())
+            }
             "ai_save" => ai::configure(text(arg(0)), text(arg(1)), text(arg(2)), text(arg(3))),
             "ai_forget" => ai::forget_key(),
             _ => invalid(format!("Unknown method {method:?}.")),
         }
     }
 
-    fn forget_wish(&self) {
-        self.last_wish.lock().unwrap().clear();
+    fn new_chat(&self) {
+        self.turns.lock().unwrap().clear();
+    }
+
+    /// 正在改哪个音色；null 表示下一句会从头来。
+    fn chat(&self) -> Value {
+        self.turns.lock().unwrap().iter().rfind(|t| !t.undone).map_or(Value::Null, |t| json!(t.title))
     }
 
     /// 一句话变成音色：读当前音色，问 AI，再发给音箱。
@@ -211,13 +224,17 @@ impl App {
             return invalid("还没连上音箱");
         }
         let current = self.worker.call(|c| c.get())?;
-        let previous = self.last_wish.lock().unwrap().clone();
-        let answer = ai::design(wish, &current["tone"], &previous)?;
+        let turns = self.turns.lock().unwrap().clone();
+        let answer = ai::design(wish, &current["tone"], &turns)?;
         let changes = ai::changes(&answer);
         let title = Some(cut(&answer["title"], 80)).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| wish.chars().take(40).collect());
         let comment = cut(&answer["comment"], 300);
+        let turn = ai::Turn { wish: wish.into(), title: title.clone(), comment: comment.clone(), tone: Value::Object(changes.clone()), undone: false };
         let done = self.worker.call(move |c| c.set(&changes, &title, &comment))?;
-        *self.last_wish.lock().unwrap() = wish.into();
+        let mut turns = self.turns.lock().unwrap();
+        turns.push(turn);
+        let extra = turns.len().saturating_sub(ai::MEMORY);
+        turns.drain(..extra);
         Ok(json!({"warnings": done["warnings"], "not_accepted_by_amp": done["not_accepted_by_amp"]}))
     }
 }

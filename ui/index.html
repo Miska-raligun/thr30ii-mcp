@@ -33,7 +33,7 @@
       <div class="bubble" id="bubble" aria-live="polite"></div>
       <div class="ticket" id="ticket"><small>正在演出</small><strong></strong><p></p></div>
       <form class="request" id="request">
-        <header><label for="song">今天想弹什么？</label><button type="button" id="aiSetup">AI 设置</button></header>
+        <header><label for="song" id="songLabel">今天想弹什么？</label><button type="button" id="aiNew" hidden>换一首</button><button type="button" id="aiSetup">AI 设置</button></header>
         <textarea id="song" maxlength="500" rows="2" placeholder="歌名加歌手，或者“再温暖一点，混响大些”"></textarea>
         <button class="go" id="aiGo">替我调</button>
       </form>

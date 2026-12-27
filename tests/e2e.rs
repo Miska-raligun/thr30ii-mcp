@@ -231,7 +231,7 @@ fn everything() {
 
     state.lock().unwrap().lossy = false; // 丢包重试上面已经测够了
     built_in_ai(&app, &state);
-    for _ in 0..3 { // AI 成功调了三次
+    for _ in 0..4 { // AI 成功调了五次，撤销过一次
         a.ok("undo", json!({}));
     }
 
@@ -372,6 +372,7 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
         assert_eq!((s.models["Amp"].as_str(), s.models["FX2"].as_str(), v("Amp", "Drive"), v("FX4", "Decay"), v("GuitarProc", "Thresh")), ("THR30_Blondie", "BiasTremolo", 68.0, 45.0, -9600.0));
         assert_eq!(v("Amp", "Master"), 50.0, "AI 也不能超过主音量上限");
     }
+    assert_eq!(ui("ai_chat", json!([])), "晴天 - 间奏");
     let after = state.lock().unwrap().values.clone();
     assert!(error(ui("ai", json!(["温暖一点"]))).contains("密钥不对"));
     assert!(error(ui("ai", json!(["温暖一点"]))).contains("换个说法"));
@@ -383,6 +384,7 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     assert_eq!(json!([body["model"], body["fallbacks"], body["output_config"]["format"]["type"]]), json!(["claude-opus-5-6", "default", "json_schema"]));
     assert!(body["messages"].to_string().contains("晴天") && body.to_string().contains("tone guide"));
     assert!(seen[1].1["messages"].to_string().contains("周杰伦 晴天"), "要带上上一次的要求");
+    assert!(!body["messages"].to_string().contains("conversation so far"), "第一次没有历史");
 
     // 兼容 Claude 接口的其他服务：不用指定输出格式，回答外面包着别的字也能认
     let service = fake_ai(port, vec![(200, message(format!("好的：\n```json\n{tone}\n```"), "end_turn"))]);
@@ -391,6 +393,19 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     assert!(done.get("error").is_none(), "{done}");
     let (head, body) = &service.join().unwrap()[0];
     assert!(head.to_lowercase().contains("x-api-key: other-key") && !head.contains("anthropic-beta") && body["model"] == "some-model" && body.get("output_config").is_none(), "{head}");
+    let said = body["messages"].to_string();
+    assert!(said.contains("周杰伦 晴天") && !said.contains("温暖一点"), "只记调成功的：{said}");
+
+    // 接着改：记得整轮对话，也知道哪次被撤销了；换一首就从头来
+    let service = fake_ai(port, vec![(200, message(tone.to_string(), "end_turn")), (200, message(tone.to_string(), "end_turn"))]);
+    ui("undo", json!([]));
+    ui("ai", json!(["低音少一点"]));
+    assert_eq!(ui("ai_new", json!([])), Value::Null);
+    ui("ai", json!(["另一首歌"]));
+    let seen = service.join().unwrap();
+    let said = seen[0].1["messages"].to_string();
+    assert!(said.contains("周杰伦 晴天") && said.contains("再来一次") && said.matches("took it back").count() == 1, "{said}");
+    assert!(!seen[1].1["messages"].to_string().contains("conversation so far"));
     assert_eq!(ui("ai_forget", json!([]))["has_key"], false);
 
     // OpenAI 接口：本机服务不用密钥；不认 response_format 就去掉再问；回答前面可以有思考过程

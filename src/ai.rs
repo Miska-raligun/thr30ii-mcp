@@ -21,7 +21,10 @@ You have no tools and can't search: where the guide below mentions tool calls, w
 Decide on the most likely reading instead of asking.
 
 - Fill in every field. Settings that don't belong to the chosen effect type are ignored, so give them any value.
-- For a small wish (\"warmer\", \"more reverb\"), start from the current tone and change only what the wish needs.
+- When the user is still working on the same sound (\"warmer\", \"more reverb\", \"too muddy\"), refine the current tone: change only what the wish \
+needs, copy every other setting, and keep the title. The current tone may include changes the user made by hand; keep those.
+- Use the conversation so far: don't undo earlier wishes, and don't repeat a tone the user took back.
+- When the user names a different song or sound, design it from scratch.
 - Turn off effects the sound doesn't need.
 - Copy `master` from the current tone unless the user asks for a different loudness.
 - `title`: the song and part, or a short name for the sound, in the user's language.
@@ -254,16 +257,41 @@ pub fn changes(answer: &Value) -> Map<String, Value> {
     out
 }
 
-/// 问 AI 要一个音色。tone 是当前音色，previous 是上一次的要求。
-pub fn design(wish: &str, tone: &Value, previous: &str) -> Result<Value> {
+/// 这一轮里的一次调音。
+#[derive(Clone)]
+pub struct Turn {
+    pub wish: String,
+    pub title: String,
+    pub comment: String,
+    pub tone: Value,
+    /// 用户撤销了它
+    pub undone: bool,
+}
+
+/// 只带最近几次，免得越聊越慢、越贵。
+pub const MEMORY: usize = 8;
+
+fn recall(turns: &[Turn]) -> String {
+    if turns.is_empty() {
+        return String::new();
+    }
+    let mut text = String::from("The conversation so far, oldest first:\n");
+    for (i, t) in turns.iter().enumerate() {
+        let fate = if t.undone { "The user didn't like this and took it back." } else { "Applied." };
+        text += &format!("{}. User: {}\n   You: {} - {}\n   Your tone: {}\n   {fate}\n", i + 1, t.wish, t.title, t.comment, t.tone);
+    }
+    text + "\n"
+}
+
+/// 问 AI 要一个音色。tone 是音箱当前的音色，turns 是这一轮之前的调音。
+pub fn design(wish: &str, tone: &Value, turns: &[Turn]) -> Result<Value> {
     let service = Service::saved();
     let key = match service.key() {
         Some(k) => k,
         None if service.local() => "local".into(),
         None => return invalid("先填 API 密钥"),
     };
-    let before = if previous.is_empty() { String::new() } else { format!("The user's previous request, already applied: {previous}\n\n") };
-    let ask = format!("Current tone:\n{tone}\n\n{before}The user now says: {wish}");
+    let ask = format!("{}Current tone:\n{tone}\n\nThe user now says: {wish}", recall(turns));
     let system = format!("{RULES}\n\n{GUIDE}");
     // 其他服务不一定支持指定输出格式，改为在提示里说明
     let spelled_out = format!("{system}\n\nAnswer with only one JSON object that matches this JSON Schema:\n{}", schema());

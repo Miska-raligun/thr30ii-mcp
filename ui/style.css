@@ -80,7 +80,7 @@ button, select, label { cursor: pointer; }
 .ticket { border: var(--line); border-radius: 6px; background: var(--sun); padding: 9px 13px; transform: rotate(-1.5deg); }
 .ticket:not(.on) { display: none; } .ticket small { font-weight: 700; } .ticket strong { display: block; font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; } .ticket p { font-size: 13px; }
 .request { border: var(--line); border-radius: 12px; background: var(--cream); padding: 10px 12px; }
-.request label { font-weight: 800; font-size: 15px; } .request header { display: flex; justify-content: space-between; align-items: center; }
+.request label { font-weight: 800; font-size: 15px; } .request header { display: flex; gap: 6px; align-items: center; } .request header label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .request header button { flex: none; }
 .request textarea { width: 100%; margin: 6px 0 4px; font: inherit; color: inherit; background: #fff; border: 2px solid var(--ink); border-radius: 9px; padding: 6px 8px; resize: none; user-select: text; }
 .request .go { width: 100%; } .request .go:disabled { opacity: .75; cursor: progress; } .request header button { font-size: 12px; padding: 2px 7px; }
 .thinking .actor { animation: ponder 1.6s ease-in-out infinite; } @keyframes ponder { 50% { transform: rotate(2.2deg); } }
