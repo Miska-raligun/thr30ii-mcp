@@ -27,20 +27,20 @@ struct Ble {
     rx: mpsc::Receiver<Vec<u8>>,
 }
 
-pub fn open(stop: &AtomicBool) -> Result<Box<dyn Midi>> {
+pub fn open(_stop: &AtomicBool, halt: &AtomicBool) -> Result<Box<dyn Midi>> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().map_err(|e| Error::Link(e.to_string()))?;
-    let (amp, characteristic, rx) = rt.block_on(connect(stop))?;
+    let (amp, characteristic, rx) = rt.block_on(connect(halt))?;
     crate::log!("connected");
     Ok(Box::new(Ble { rt, amp, characteristic, rx }))
 }
 
-async fn connect(stop: &AtomicBool) -> Result<(Peripheral, Characteristic, mpsc::Receiver<Vec<u8>>)> {
+async fn connect(halt: &AtomicBool) -> Result<(Peripheral, Characteristic, mpsc::Receiver<Vec<u8>>)> {
     let missing = |s: &str| Error::Link(s.into());
     let adapter = Manager::new().await?.adapters().await?.into_iter().next().ok_or_else(|| missing("没找到蓝牙适配器"))?;
     adapter.start_scan(ScanFilter::default()).await?;
     let end = Instant::now() + Duration::from_secs(12);
     let mut amp = None;
-    while amp.is_none() && Instant::now() < end && !stop.load(SeqCst) {
+    while amp.is_none() && Instant::now() < end && !halt.load(SeqCst) {
         sleep(Duration::from_millis(200)).await;
         for p in adapter.peripherals().await? {
             let name = p.properties().await?.and_then(|p| p.local_name).unwrap_or_default();

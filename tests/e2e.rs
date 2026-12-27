@@ -103,7 +103,7 @@ fn everything() {
     let fw = std::env::var("TEST_FW").unwrap();
     let amp = FakeAmp::new(fw == "150");
     let state: Arc<Mutex<State>> = amp.state.clone();
-    let app = Arc::new(App::new(Box::new(move |_| Ok(Box::new(amp.again()) as Box<dyn Midi>))));
+    let app = Arc::new(App::new(Box::new(move |_, _| Ok(Box::new(amp.again()) as Box<dyn Midi>))));
     let port = api::port();
 
     // 出厂音色：编号要按数字排序
@@ -122,6 +122,24 @@ fn everything() {
     api::serve(api::bind(port).unwrap(), app.clone(), store::token(true).unwrap());
     assert!(api::bind(port).is_err(), "第二份程序不应能启动");
     app.worker.start();
+    let is = |state: &str| {
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while app.worker.shared.status().0 != state {
+            assert!(std::time::Instant::now() < end, "没有变成 {state}：{:?}", app.worker.shared.status());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    is("idle");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(app.worker.shared.status().0, "idle", "开关没开就不找音箱");
+    assert!(app.ui("ai", &[json!("晴天")])["error"].as_str().unwrap().contains("开关"));
+    app.ui("connect", &[json!(true)]);
+    is("ok");
+    app.ui("connect", &[json!(false)]);
+    is("idle");
+    assert_eq!((app.ui("boot", &[])["connect"].clone(), store::settings()["connect"].clone()), (json!(false), json!(false)));
+    app.ui("connect", &[json!(true)]);
+    is("ok");
     let mut process = Command::new(exe()).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let out = BufReader::new(process.stdout.take().unwrap());
     let mut a = Agent { process, out, id: 0 };

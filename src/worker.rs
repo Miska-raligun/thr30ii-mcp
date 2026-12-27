@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-pub type Opener = Box<dyn FnMut(&AtomicBool) -> Result<Box<dyn Midi>> + Send>;
+/// 参数一：程序要退出。参数二：别再找音箱了（退出，或关了连接开关）；已经连到一半时要连完再断，否则音箱会卡住。
+pub type Opener = Box<dyn FnMut(&AtomicBool, &AtomicBool) -> Result<Box<dyn Midi>> + Send>;
 type Job = Box<dyn FnOnce(&mut Core) -> Result<Value> + Send>;
 struct Queued {
     job: Job,
@@ -29,6 +30,8 @@ pub struct Shared {
     status: Mutex<(&'static str, String)>,
     pub max_master: Mutex<f64>,
     pub stopping: AtomicBool,
+    /// 不要连接：连接开关关着，或程序要退出。
+    halt: AtomicBool,
     pub can_undo: AtomicBool,
     /// 页面刷新后要恢复的内容：刚连接时的音色、最近的状态、演出票。
     pub original: Mutex<Option<Value>>,
@@ -88,7 +91,7 @@ impl Worker {
         let (tx, rx) = mpsc::channel();
         let shared = Shared {
             events: Default::default(), arrived: Condvar::new(), pending: Default::default(), status: Mutex::new(("busy", "正在启动".into())),
-            max_master: Mutex::new(store::max_master()), stopping: false.into(), can_undo: false.into(), original: Default::default(),
+            max_master: Mutex::new(store::max_master()), stopping: false.into(), halt: (store::settings().get("connect") != Some(&json!(true))).into(), can_undo: false.into(), original: Default::default(),
             state: Mutex::new(Value::Null), card: Mutex::new(json!(["", ""])),
         };
         Worker { shared: Arc::new(shared), jobs: Mutex::new(tx), thread: Mutex::new(None), start: Mutex::new(Some((opener, rx))) }
@@ -104,6 +107,7 @@ impl Worker {
     /// 正常断开音箱后返回。连到一半就退出的话，音箱会卡住，要重启才能再连。
     pub fn stop(&self) {
         self.shared.stopping.store(true, SeqCst);
+        self.shared.halt.store(true, SeqCst);
         let thread = self.thread.lock().unwrap().take();
         if let Some(t) = thread {
             let end = Instant::now() + Duration::from_secs(20);
@@ -111,6 +115,25 @@ impl Worker {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+    }
+
+    /// 连接开关。记住选择，下次打开程序时照旧。
+    pub fn switch(&self, on: bool) -> std::io::Result<()> {
+        self.shared.halt.store(!on || self.shared.stopping.load(SeqCst), SeqCst);
+        if !on && self.shared.status().0 != "idle" {
+            self.shared.set_status("busy", "正在断开…".into());
+        }
+        self.shared.emit(json!(["connect", on]));
+        store::save_setting("connect", json!(on))
+    }
+
+    pub fn wanted(&self) -> bool {
+        !self.shared.halt.load(SeqCst)
+    }
+
+    /// 没连上时给用户的提示。
+    pub fn offline(&self) -> &'static str {
+        if self.wanted() { "还没连上音箱" } else { "先打开音箱上的“连接”开关" }
     }
 
     pub fn connected(&self) -> bool {
@@ -135,7 +158,7 @@ impl Worker {
     /// 界面用：排队执行，结果和错误都通过事件告诉界面。
     pub fn submit(&self, job: impl FnOnce(&mut Core) -> Result<Value> + Send + 'static) -> Result<Value> {
         if !self.connected() {
-            return invalid("还没连上音箱");
+            return invalid(self.offline());
         }
         self.queue(Box::new(job), None);
         Ok(json!({}))
@@ -158,12 +181,21 @@ impl Worker {
 
 fn run(shared: Arc<Shared>, mut opener: Opener, jobs: mpsc::Receiver<Queued>) {
     let stopping = || shared.stopping.load(SeqCst);
+    let halted = || shared.halt.load(SeqCst);
     let mut history = vec![];
     while !stopping() {
+        if halted() {
+            if shared.status().0 != "idle" {
+                shared.set_status("idle", "没有连接。打开开关，再找音箱".into());
+            }
+            refuse(&jobs);
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        }
         if shared.status().0 != "busy" || shared.state.lock().unwrap().is_null() {
             shared.set_status("busy", "正在用蓝牙查找音箱…".into());
         }
-        let connected = opener(&shared.stopping).and_then(Thr::connect).and_then(|thr| {
+        let connected = opener(&shared.stopping, &shared.halt).and_then(|midi| if halted() { invalid("switched off") } else { Thr::connect(midi) }).and_then(|thr| {
             let mut core = Core { thr, shared: shared.clone(), history: std::mem::take(&mut history), refresh_at: None };
             core.refresh()?;
             Ok(core)
@@ -171,6 +203,9 @@ fn run(shared: Arc<Shared>, mut opener: Opener, jobs: mpsc::Receiver<Queued>) {
         let mut core = match connected {
             Ok(core) => core,
             Err(e) => {
+                if halted() {
+                    continue;
+                }
                 crate::log!("connect failed: {e}");
                 let text = if matches!(e, Error::Timeout) { "音箱没有回应。请把音箱关机再开机后重试。".into() } else { e.to_string() };
                 shared.set_status("off", text);
@@ -180,8 +215,12 @@ fn run(shared: Arc<Shared>, mut opener: Opener, jobs: mpsc::Receiver<Queued>) {
             }
         };
         shared.pending.lock().unwrap().clear();
+        if halted() {
+            history = core.history;
+            continue;
+        }
         shared.set_status("ok", format!("已通过蓝牙连接 · 固件 {}", core.thr.firmware_text()));
-        while !stopping() {
+        while !halted() {
             if let Err(e) = core.step(&jobs) {
                 crate::log!("{e}");
                 if matches!(e, Error::Link(_)) || !core.thr.alive() || core.thr.missed >= 2 {

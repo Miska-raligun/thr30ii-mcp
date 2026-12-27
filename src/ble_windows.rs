@@ -58,21 +58,21 @@ impl Limit<'_> {
 
 /// 清掉旧配对，等听到音箱的广播再连上，然后重新配对。
 /// 顺序不能变。音箱重启后不认旧密钥；而在它等待连接时去删配对，或没听到广播就硬连，
-/// 都可能让它停止广播，要重启音箱才能恢复。
-pub fn open(stop: &AtomicBool) -> Result<Box<dyn Midi>> {
+/// 都可能让它停止广播，要重启音箱才能恢复。halt 只打断查找：已经在连时要连完。
+pub fn open(stop: &AtomicBool, halt: &AtomicBool) -> Result<Box<dyn Midi>> {
     match paired_amp(stop) {
         Ok(Some(info)) => {
             // 只删它自己的控制配对，不碰放音乐的那个
             let result = Limit::new(10, stop).wait(info.Pairing()?.UnpairAsync());
             crate::log!("removed the old pairing: {:?}", result.and_then(|r| Ok(r.Status()?)));
-            pause(1000, stop);
+            pause(1000, halt);
         }
         Ok(None) => {}
         Err(e) => crate::log!("can't list paired devices: {e}"),
     }
     let mut last = Error::Link(NOT_FOUND.into());
     for attempt in 1..=4 {
-        let Some(address) = scan(&Limit::new(if attempt == 1 { 20 } else { 8 }, stop))? else { break };
+        let Some(address) = scan(&Limit::new(if attempt == 1 { 20 } else { 8 }, halt))? else { break };
         crate::log!("found the amp");
         match Ble::open(address, &Limit::new(40, stop)) {
             Ok(ble) => return Ok(Box::new(ble)),
@@ -81,7 +81,7 @@ pub fn open(stop: &AtomicBool) -> Result<Box<dyn Midi>> {
                 last = Error::Link(format!("找到了音箱但连接中断，正在重试。（{e}）"));
             }
         }
-        pause(500, stop);
+        pause(500, halt);
     }
     Err(last)
 }

@@ -148,9 +148,13 @@ impl App {
                 let models: Map<String, Value> = MODEL_PARAMS.iter().map(|(m, p)| (m.to_string(), json!(p))).collect();
                 let (state, message) = shared.status();
                 Ok(json!({"amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
-                          "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "follow": self.follow_config(), "score": self.score_view(), "cursor": cursor}))
+                          "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "follow": self.follow_config(), "score": self.score_view(), "connect": self.worker.wanted(), "cursor": cursor}))
             }
             "poll" => Ok(json!(shared.events_since(arg(0).as_u64().unwrap_or(0) as usize))),
+            "connect" => {
+                self.worker.switch(arg(0) == true).or_else(|e| invalid(format!("设置没存上：{e}")))?;
+                Ok(Value::Null)
+            }
             "set_param" => {
                 self.worker.set_param(text(arg(0)), text(arg(1)), arg(2).as_f64().unwrap_or(f64::NAN));
                 Ok(Value::Null)
@@ -168,7 +172,7 @@ impl App {
                 self.worker.submit(move |c| c.load(&preset, &name, keep))
             }
             "restore" => {
-                let Some(preset) = shared.original.lock().unwrap().clone() else { return invalid("还没连上音箱") };
+                let Some(preset) = shared.original.lock().unwrap().clone() else { return invalid(self.worker.offline()) };
                 self.new_chat();
                 self.worker.submit(move |c| c.load(&preset, "刚连接时的音色", false))
             }
@@ -436,7 +440,7 @@ impl App {
             return invalid("先写点什么");
         }
         if !self.worker.connected() {
-            return invalid("还没连上音箱");
+            return invalid(self.worker.offline());
         }
         let current = self.worker.call(|c| c.get())?;
         let turns = self.turns.lock().unwrap().clone();

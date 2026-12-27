@@ -41,7 +41,7 @@ fn say(text: &str) {
 
 fn demo() -> Opener {
     let amp = FakeAmp::new(true);
-    Box::new(move |_| Ok(Box::new(amp.again()) as Box<dyn Midi>))
+    Box::new(move |_, _| Ok(Box::new(amp.again()) as Box<dyn Midi>))
 }
 
 fn web() {

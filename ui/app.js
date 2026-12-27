@@ -42,6 +42,7 @@ const QUIPS = {
   Acoustic: ['找把椅子，听我讲个故事。', '篝火自备，民谣我来。'], Flat: ['我没有感情，只是个音箱。', '原汁原味，没加盐。'],
 }
 const LINES = {
+  idle: ['拨一下“连接”，我就去找音箱。', '开关关着呢，我先歇会儿。'],
   off: ['人呢？音箱开机了吗？', '我还在睡，先把音箱打开。', '手机和 iPad 的蓝牙关一下，它们老插队。'], busy: ['正在满屋子找音箱…', '喂？听得到吗？'], ok: ['来了来了，开演！', '连上了，手可以痒了。'],
   hot: ['烫烫烫烫烫！', '再拧下去我要申报烟花了。', '这不是失真，这是失控。'], loud: ['物业的电话要存一下吗？', '楼下的狗开始跟唱了。'], mute: ['主音量是 0，我在演默剧。'], bypass: ['箱体请假了，我裸奔上岗。'],
   on: ['踩得好！', '脚感不错。', '这一脚很专业。'], offp: ['收工一个。', '好，它下班了。'], load: ['换装完毕！', '下一个节目，走起。', '这身怎么样？'], agent: ['有高人指点，我变了。', '换好了，你弹弹看。', 'AI 说这样好听，你评评理。'],
@@ -190,7 +191,7 @@ function openChip(unit) {
 function miniStage(open) {
   if (open === !$('#mini').hidden) return
   $('#mini').hidden = !open; document.body.classList.toggle('practicing', open)
-  if (open) { const s = $('#mini .ministage'); move($('#hat'), s); move($('.grille'), s); move($('#ampKnobs'), $('#mini')); $('#mini .minirow').before($('#ampKnobs')); move($('.cabpick'), $('#mini .minirow')); move($('#request'), $('#mini')) }
+  if (open) { const s = $('#mini .ministage'); move($('#hat'), s); move($('#connect'), s); move($('.grille'), s); move($('#ampKnobs'), $('#mini')); $('#mini .minirow').before($('#ampKnobs')); move($('.cabpick'), $('#mini .minirow')); move($('#request'), $('#mini')) }
   else { const p = $('#miniPedal').firstChild; if (p) openChip(Object.keys(pedals).find(u => pedals[u].node === p)); [...homes.keys()].reverse().forEach(goHome) }
 }
 const show = (key, v) => { const k = knobs.get(key); if (k && typeof v === 'number' && Date.now() - k.held > 600) k.show(v) }
@@ -210,6 +211,8 @@ function showStatus(state, text) {
   if (state !== 'ok') waiting = ''
   feel(); drawList()
 }
+const showSwitch = on => $('#connect').setAttribute('aria-checked', on)
+$('#connect').onclick = () => { const on = $('#connect').getAttribute('aria-checked') !== 'true'; showSwitch(on); run('connect', on) }
 function showCard([title, comment]) { const t = $('#ticket'); t.classList.toggle('on', !!title); $('strong', t).textContent = title; $('p', t).textContent = $('#miniNote').textContent = comment || '' }
 function drawList() {
   const words = $('#search').value.toLowerCase().split(/\s+/).filter(Boolean), hits = presets.filter(n => words.every(w => n.toLowerCase().includes(w)))
@@ -317,7 +320,7 @@ let thinking = false
 // 让 AI 按一句话调音，成功时返回 true
 async function tune(wish, song = false) {
   if (thinking) return false
-  if (mood.state !== 'ok') { toast('先连上音箱再调'); return false }
+  if (mood.state !== 'ok') { toast(mood.state === 'idle' ? '先打开“连接”开关' : '先连上音箱再调'); return false }
   if (!ai.ready && !await setupAI()) return false
   const go = $('#aiGo'), label = text => { go.textContent = text; const b = $('#scoreAI'); if (b) { b.textContent = text; b.disabled = true } }
   thinking = go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
@@ -342,7 +345,7 @@ const HANDLE = {
     else if (param === 'SpkSimType') setCab(Math.round(value)); else { show(`${unit}.${param}`, value); feel() }
   },
   score(s) { showScore(s); showChat() },
-  library(text, names) { presets = names; drawList(); toast(text) }, saved(name, names) { presets = names; drawList(); toast(`存好了：${name}`) },
+  connect: showSwitch, library(text, names) { presets = names; drawList(); toast(text) }, saved(name, names) { presets = names; drawList(); toast(`存好了：${name}`) },
   loaded(name, skipped) { waiting = ''; current = presets.includes(name) ? name : ''; showCard([name, '']); drawList(); hop(); say(LINES.load, true); if (skipped.length) toast(`有 ${skipped.length} 项音箱没接受：${skipped.join('、')}`) },
   error: text => { waiting = ''; drawList(); toast(text) }, note: toast,
 }
@@ -358,7 +361,7 @@ async function start() {
   $('#limit').append(...Array.from({ length: 10 }, (_, i) => el('option', { textContent: (i + 1) * 10 }))); $('#limit').value = Math.round(info.limit / 10) * 10; $('#limit').onchange = e => run('set_limit', +e.target.value)
   $('#miniAmp').append(...Object.entries(info.amps).map(([value, name]) => { const [a, b] = name.split(' / '); return el('option', { value, textContent: `${CATEGORY[a]} · ${CHARACTER[b]}` }) })); $('#miniAmp').onchange = e => { setAmp(e.target.value); feel(); run('model', 'Amp', e.target.value) }
   $('.flames').append(...Array.from({ length: 16 }, () => { const i = el('i'); i.style.animationDelay = -Math.random() + 's'; return i }))
-  mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); showChat(info.chat); showFollow(info.follow); showScore(info.score); drawList()
+  mood.state = ''; drawFace(); showSwitch(info.connect); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); showChat(info.chat); showFollow(info.follow); showScore(info.score); drawList()
   let cursor = info.cursor
   for (;;) {
     try { const [next, events] = await api('poll', cursor); cursor = next; for (const [kind, ...args] of events) if (HANDLE[kind]) HANDLE[kind](...args) } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 1000)) }
