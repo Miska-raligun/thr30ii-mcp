@@ -3,6 +3,9 @@
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
+/// 用户自己存给这份谱的音色。
+pub const MINE: &str = "我存的";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tone {
     pub label: String,
@@ -149,7 +152,7 @@ fn collect(folder: &Path, mine: &Path, title: String, copies: &[PathBuf], files:
     let mut found: Vec<PathBuf> = files.iter().filter(|t| near(t).is_some() && near(t) == closest).cloned().collect();
     found.sort_by_cached_key(|p| (rank(&stem(p)), stem(p)));
     let mut tones: Vec<Tone> = crate::control::thrl6p_files(mine).into_iter().filter(|p| stem(p) == title)
-        .map(|path| Tone { label: "我存的".into(), path }).collect();
+        .map(|path| Tone { label: MINE.into(), path }).collect();
     let mut seen: Vec<Vec<u8>> = vec![];
     for path in found {
         // 同一个音色常常放了两份

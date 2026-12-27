@@ -327,6 +327,10 @@ fn everything() {
     page(json!({"title": "乙", "now": 0, "tones": ["乙"]}));
     assert_eq!(app.score_bytes(number), Some(vec![]));
     assert_eq!(app.score_bytes(99), None);
+    assert!(ui("score_save", json!(["甲"]))["error"].as_str().unwrap().contains("换了"));
+    assert_eq!(ui("score_save", json!(["乙"])), json!({}));
+    page(json!({"title": "乙", "now": 0, "tones": ["我存的", "乙"]}));
+    assert_eq!(ui("score_save", json!(["乙"])), json!({"exists": "乙"}));
     ui("close_score", json!([]));
     page(Value::Null);
     ui("follow", json!([false]));

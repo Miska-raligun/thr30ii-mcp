@@ -23,11 +23,11 @@
     $('#scoreSearch').hidden = $('#shelfDir').hidden = reading; if (!reading) $('#scoreTitle').textContent = '谱架'
   }
   async function shelf() {
-    close(); view('shelf'); box.hidden = false
+    close(); view('shelf'); box.hidden = false; miniStage(true)
     const r = await run('scores'); if (!r) return
     books = r.scores; $('#shelfDir').textContent = r.folder ? '换文件夹' : '选文件夹'; $('#shelfDir').title = r.folder || ''; drawShelf(); $('#scoreSearch').focus()
   }
-  function close() { if (tab) { const old = tab; tab = null; guard(() => old.destroy()); $('#tab').replaceChildren() } }
+  function close() { $('#mini').classList.remove('playing'); if (tab) { const old = tab; tab = null; guard(() => old.destroy()); $('#tab').replaceChildren() } }
 
   async function open(book) {
     if (book.locked) { if (await run('open_score', book.i, true)) toast('这份谱作者加了锁，已用 Guitar Pro 打开'); return }
@@ -56,7 +56,7 @@
       $('#sourceRow').hidden = !score.backingTrack; $('#source').value = '3'; sound()
     })
     on(mine.playerReady, () => { play.disabled = false; play.textContent = '▶ 播放'; mine.masterVolume = +$('#volume').value })
-    on(mine.playerStateChanged, e => { play.textContent = e.state === 1 ? '⏸ 暂停' : '▶ 播放' })
+    on(mine.playerStateChanged, e => { $('#mini').classList.toggle('playing', e.state === 1); $('#mini').style.setProperty('--beat', `${60 / ((mine.score && mine.score.tempo) || 120) / mine.playbackSpeed}s`); play.textContent = e.state === 1 ? '⏸ 暂停' : '▶ 播放' })
     on(mine.playerPositionChanged, e => { $('#clock').textContent = `${time(e.currentTime)} / ${time(e.endTime)}` })
     try {
       const score = at.importer.ScoreLoader.loadScoreFromBytes(data, mine.settings), guitar = score.tracks.findIndex(t => t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31)
@@ -68,7 +68,7 @@
   const toggle = (id, f) => { $('#' + id).onclick = e => { const b = e.currentTarget, now = !pressed(b); if (!tab || !tab.score) return; b.setAttribute('aria-pressed', now); guard(() => f(now)) } }
 
   $('#practiceOpen').onclick = shelf; $('#toShelf').onclick = shelf
-  $('#toStage').onclick = () => { close(); box.hidden = true; run('close_score') }
+  $('#toStage').onclick = () => { close(); box.hidden = true; miniStage(false); run('close_score') }
   $('#scoreSearch').oninput = drawShelf
   $('#shelfDir').onclick = async () => { const r = await run('pick_scores'); if (r) { showFollow(r); shelf() } }
   $('#speed').append(...[.4, .5, .6, .7, .75, .8, .9, 1, 1.1, 1.25].map(v => el('option', { value: v, textContent: Math.round(v * 100) + '%', selected: v === 1 })))

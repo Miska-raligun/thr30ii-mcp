@@ -254,12 +254,33 @@ impl App {
                     (score.title.clone(), tone.path.clone())
                 };
                 self.load_file(&path)?;
-                // 记住选择，下次打开这首谱直接用它
-                let mut chosen = store::settings().get("score_tones").and_then(Value::as_object).cloned().unwrap_or_default();
-                chosen.insert(title, json!(path));
-                let _ = store::save_setting("score_tones", chosen.into());
+                Self::prefer(&title, &path);
                 self.choose(i);
                 Ok(Value::Null)
+            }
+            // 把音箱现在的音色存给正在练的谱，下次打开就用它
+            "score_save" => {
+                let title = text(arg(0)).to_string();
+                if self.score.lock().unwrap().as_ref().is_none_or(|(s, _)| s.title != title) {
+                    return invalid("谱已经换了，没有保存");
+                }
+                if title.contains(['/', '\\']) {
+                    return invalid("这个谱名没法当文件名");
+                }
+                let path = store::presets_dir().join(format!("{title}.thrl6p"));
+                if path.exists() && arg(1) != true {
+                    return Ok(json!({"exists": title}));
+                }
+                let (file, name) = (path.clone(), title.clone());
+                self.worker.call(move |c| c.save(file, &name))?;
+                if let Some((score, now)) = self.score.lock().unwrap().as_mut().filter(|(s, _)| s.title == title) {
+                    score.tones.retain(|t| t.path != path);
+                    score.tones.insert(0, score::Tone { label: score::MINE.into(), path: path.clone() });
+                    *now = Some(0);
+                }
+                Self::prefer(&title, &path);
+                self.worker.shared.emit(json!(["score", self.score_view()]));
+                Ok(json!({}))
             }
             "ai_chat" => Ok(self.chat()),
             "ai_new" => {
@@ -270,6 +291,13 @@ impl App {
             "ai_forget" => ai::forget_key(),
             _ => invalid(format!("Unknown method {method:?}.")),
         }
+    }
+
+    /// 记住这份谱用哪个音色，下次打开直接用它。
+    fn prefer(title: &str, path: &Path) {
+        let mut chosen = store::settings().get("score_tones").and_then(Value::as_object).cloned().unwrap_or_default();
+        chosen.insert(title.into(), json!(path));
+        let _ = store::save_setting("score_tones", chosen.into());
     }
 
     fn follow_config(&self) -> Value {

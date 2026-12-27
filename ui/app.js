@@ -150,21 +150,22 @@ function setCab(i) { if (!(i >= 0 && i < info.cabs.length)) return; $('#cabSelec
 function setAmp(asset) {
   const [category, character] = (info.amps[asset] || ' / ').split(' / ')
   for (const [id, v] of [['#category', category], ['#character', character]]) for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === v)
-  mood.category = category; mood.character = character
+  mood.category = category; mood.character = character; $('#miniAmp').value = asset
   if (category && category !== shownCategory) { const h = $('#hat'); h.innerHTML = `<svg viewBox="0 0 180 76">${HAT[category]}</svg>`; h.classList.remove('drop'); void h.offsetWidth; h.classList.add('drop'); shownCategory = category; say(QUIPS[category]) }
 }
 const pedals = {}
 function buildPedal(unit, models) {
   const node = el('article', { className: 'pedal' }), title = el('h3'), type = el('div', { className: 'type' }), row = el('div', { className: 'knobs' }), stomp = el('button', { className: 'stomp' })
   node.append(el('header', {}, title, el('i', { className: 'led' })), type, row, stomp)
+  const chip = el('button', { textContent: { FX1: '压缩', FX2: '调制', FX3: '延迟', FX4: '混响', Gate: '降噪' }[unit], onclick: () => openChip(unit) }); chip.dataset.unit = unit; $('#chips').append(chip)
   const p = pedals[unit] = {
     node, model: null, on: false,
-    power(on) { p.on = !!on; node.classList.toggle('on', p.on); stomp.textContent = p.on ? '踩一脚关' : '踩一脚开'; stomp.setAttribute('aria-pressed', p.on) },
+    power(on) { p.on = !!on; chip.classList.toggle('on', p.on); node.classList.toggle('on', p.on); stomp.textContent = p.on ? '踩一脚关' : '踩一脚开'; stomp.setAttribute('aria-pressed', p.on) },
     shape(model) {
       if (p.model === model) return
       p.model = model
       const [real, nick, color] = MODEL[model] || ['噪声门', '门卫大爷', '#b7a3c9']
-      title.textContent = nick; node.style.setProperty('--c', color)
+      title.textContent = nick; node.style.setProperty('--c', color); chip.style.setProperty('--c', color); chip.title = `${nick}：点一下展开`
       if (models.length > 1) $('select', type).value = model; else type.textContent = real
       for (const k of [...knobs.keys()]) if (k.startsWith(unit + '.') || k === `GuitarProc.${unit}Mix`) knobs.delete(k)
       row.replaceChildren()
@@ -175,6 +176,22 @@ function buildPedal(unit, models) {
   if (models.length > 1) { const s = el('select', { ariaLabel: '效果类型', onchange: () => { p.shape(s.value); run('model', unit, s.value) } }); s.append(...models.map(m => el('option', { value: m, textContent: MODEL[m][0] }))); type.append(s) }
   stomp.onclick = () => { p.power(!p.on); queueParam('GuitarProc', unit + 'Enable', p.on ? 1 : 0); say(p.on ? LINES.on : LINES.offp) }
   p.shape(models[0]); p.power(false); $('#board').append(node)
+}
+// ---- 小舞台 ----
+// 看谱时大舞台被挡住，把同一套控件搬到右边，回来时再搬回去
+const homes = new Map()
+function move(node, to) { const mark = document.createComment(''); node.before(mark); homes.set(node, mark); to.append(node) }
+function goHome(node) { const mark = homes.get(node); if (mark) { mark.replaceWith(node); homes.delete(node) } }
+function openChip(unit) {
+  const now = $('#miniPedal').firstChild, next = pedals[unit].node; if (now) goHome(now)
+  if (now !== next) move(next, $('#miniPedal'))
+  for (const c of $('#chips').children) c.setAttribute('aria-expanded', now !== next && c.dataset.unit === unit)
+}
+function miniStage(open) {
+  if (open === !$('#mini').hidden) return
+  $('#mini').hidden = !open; document.body.classList.toggle('practicing', open)
+  if (open) { const s = $('#mini .ministage'); move($('#hat'), s); move($('.grille'), s); move($('#ampKnobs'), $('#mini')); $('#mini .minirow').before($('#ampKnobs')); move($('.cabpick'), $('#mini .minirow')); move($('#request'), $('#mini')) }
+  else { const p = $('#miniPedal').firstChild; if (p) openChip(Object.keys(pedals).find(u => pedals[u].node === p)); [...homes.keys()].reverse().forEach(goHome) }
 }
 const show = (key, v) => { const k = knobs.get(key); if (k && typeof v === 'number' && Date.now() - k.held > 600) k.show(v) }
 function showState(tone, volumes) {
@@ -193,7 +210,7 @@ function showStatus(state, text) {
   if (state !== 'ok') waiting = ''
   feel(); drawList()
 }
-function showCard([title, comment]) { const t = $('#ticket'); t.classList.toggle('on', !!title); $('strong', t).textContent = title; $('p', t).textContent = comment || '' }
+function showCard([title, comment]) { const t = $('#ticket'); t.classList.toggle('on', !!title); $('strong', t).textContent = title; $('p', t).textContent = $('#miniNote').textContent = comment || '' }
 function drawList() {
   const words = $('#search').value.toLowerCase().split(/\s+/).filter(Boolean), hits = presets.filter(n => words.every(w => n.toLowerCase().includes(w)))
   $('#presets').replaceChildren(...(hits.length ? hits.map(name => {
@@ -231,9 +248,19 @@ $('#search').oninput = drawList
 let score = null
 function showScore(s) {
   score = s; const box = $('#score'); box.hidden = !s; if (!s) return
-  $('strong', box).textContent = s.title; $('strong', box).title = s.title
+  $('strong', box).textContent = s.title; const store = el('button', { className: 'quiet', textContent: '把现在的声音存给它', title: '下次打开这份谱就用现在的音色', onclick: saveForScore }); $('strong', box).title = s.title
   $('div', box).replaceChildren(...(s.tones.length ? s.tones.map((text, i) => el('button', { className: i === s.now ? 'now' : '', textContent: text, title: '换成它，以后打开这首谱也用它', onclick: async () => { await run('score_tone', i); showChat() } }))
-    : [el('p', { textContent: '这首谱没配音色。调好后点“存当前音色”，用谱名保存，下次就会自动换。' })]))
+    : [el('p', { textContent: '这首谱没配音色。' }), el('button', { className: 'go', id: 'scoreAI', textContent: thinking ? '正在琢磨…' : '让 AI 配一个', disabled: thinking, title: '按歌名配一个音色，并存给这份谱', onclick: tuneScore })]), store)
+}
+async function saveForScore() {
+  const title = score.title, r = await run('score_save', title, false)
+  if (r && r.exists && await ask('这份谱已经存过音色', `要换成现在的声音吗？`)) run('score_save', title, true)
+}
+async function tuneScore() {
+  const title = score.title, song = title.replace(/^\d+[-_. ]+/, '').replace(/\(\d+\)|教学版|\bFinal\b/gi, ' ').replace(/\s+/g, ' ').trim() || title
+  const track = !$('#practice').hidden && $('#track').selectedOptions[0]
+  await run('ai_new'); if (!await tune(`我要弹《${song}》，配一个电吉他音色` + (track ? `。我看的是谱里“${track.textContent}”这一轨` : ''))) return
+  if (score && score.title === title) run('score_save', title, false); else toast('谱已经换了，这个音色没有存')
 }
 function showFollow(f) {
   $('#followRow').hidden = !f.supported; $('#follow').checked = f.on && !!f.folder; $('#scoresDir').title = f.folder || '还没选'; $('#scoresDir').textContent = f.folder ? '换文件夹' : '选文件夹'
@@ -284,19 +311,26 @@ async function showChat(title) {
 }
 $('#aiNew').onclick = async () => { await run('ai_new'); await showChat(); $('#song').focus() }
 $('#song').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#request').requestSubmit() } }
-$('#request').onsubmit = async e => {
-  e.preventDefault(); const go = $('#aiGo'), wish = $('#song').value.trim()
-  if (go.disabled) return
-  if (!wish) { $('#song').focus(); return toast('先写首歌，或者说说想要什么声音') }
-  if (mood.state !== 'ok') return toast('先连上音箱再点歌')
-  if (!ai.ready && !await setupAI()) return
-  go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
-  let n = 0; const timer = setInterval(() => { go.textContent = `正在琢磨… ${++n} 秒`; if (n % 8 === 0) say(LINES.think, true) }, 1000); go.textContent = '正在琢磨…'
+let thinking = false
+// 让 AI 按一句话调音，成功时返回 true
+async function tune(wish) {
+  if (thinking) return false
+  if (mood.state !== 'ok') { toast('先连上音箱再调'); return false }
+  if (!ai.ready && !await setupAI()) return false
+  const go = $('#aiGo'), label = text => { go.textContent = text; const b = $('#scoreAI'); if (b) { b.textContent = text; b.disabled = true } }
+  thinking = go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
+  let n = 0; const timer = setInterval(() => { label(`正在琢磨… ${++n} 秒`); if (n % 8 === 0) say(LINES.think, true) }, 1000); label('正在琢磨…')
   const r = await run('ai', wish)
-  clearInterval(timer); go.disabled = false; await showChat(); document.body.classList.remove('thinking')
-  if (!r) return say(LINES.stuck, true)
-  $('#song').value = ''; const missed = r.not_accepted_by_amp || []
+  clearInterval(timer); thinking = go.disabled = false; await showChat(); showScore(score); document.body.classList.remove('thinking')
+  if (!r) { say(LINES.stuck, true); return false }
+  const missed = r.not_accepted_by_amp || []
   if (missed.length) toast(`有 ${missed.length} 项音箱没接受：${missed.join('、')}`); else if (r.warnings) toast('主音量已按你设的上限压住')
+  return true
+}
+$('#request').onsubmit = async e => {
+  e.preventDefault(); const wish = $('#song').value.trim()
+  if (!wish) { $('#song').focus(); return toast('先写首歌，或者说说想要什么声音') }
+  if (await tune(wish)) $('#song').value = ''
 }
 
 const HANDLE = {
@@ -320,6 +354,7 @@ async function start() {
   $('#cabSelect').append(...info.cabs.map((c, i) => el('option', { value: i, textContent: c === 'Bypass' ? '无箱体（直通）' : c }))); $('#cabSelect').onchange = e => { setCab(+e.target.value); queueParam('GuitarProc', 'SpkSimType', +e.target.value) }
   buildPedal('FX1', ['RedComp']); buildPedal('FX2', ['StereoSquareChorus', 'L6Flanger', 'Phaser', 'BiasTremolo']); buildPedal('FX3', ['TapeEcho', 'L6DigitalDelay']); buildPedal('FX4', ['StandardSpring', 'LargePlate1', 'ReallyLargeHall', 'SmallRoom1']); buildPedal('Gate', ['gate'])
   $('#limit').append(...Array.from({ length: 10 }, (_, i) => el('option', { textContent: (i + 1) * 10 }))); $('#limit').value = Math.round(info.limit / 10) * 10; $('#limit').onchange = e => run('set_limit', +e.target.value)
+  $('#miniAmp').append(...Object.entries(info.amps).map(([value, name]) => { const [a, b] = name.split(' / '); return el('option', { value, textContent: `${CATEGORY[a]} · ${CHARACTER[b]}` }) })); $('#miniAmp').onchange = e => { setAmp(e.target.value); feel(); run('model', 'Amp', e.target.value) }
   $('.flames').append(...Array.from({ length: 16 }, () => { const i = el('i'); i.style.animationDelay = -Math.random() + 's'; return i }))
   mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); showChat(info.chat); showFollow(info.follow); showScore(info.score); drawList()
   let cursor = info.cursor

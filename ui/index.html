@@ -63,6 +63,13 @@
 <nav class="setlist" aria-label="音色库">
   <button class="go" id="practiceOpen">打开谱，跟着练</button>
   <section class="score" id="score" hidden><small>正在练</small><strong></strong><div></div></section>
+  <section class="mini" id="mini" aria-label="小舞台" hidden>
+    <div class="ministage"></div>
+    <div class="minirow"><select id="miniAmp" aria-label="箱头"></select></div>
+    <div class="chips" id="chips" role="group" aria-label="效果器"></div>
+    <div id="miniPedal"></div>
+    <p id="miniNote"></p>
+  </section>
   <h2>节目单</h2>
   <input id="search" type="search" placeholder="搜音色" aria-label="搜音色">
   <ul id="presets"></ul>
