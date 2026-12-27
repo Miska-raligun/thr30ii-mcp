@@ -22,6 +22,16 @@
 
 出厂音色从已安装的 THR Remote 读取。如果它不在默认位置，在 `state/settings.json` 里写 `{"thr_remote_dir": "安装目录"}`。
 
+## 界面
+
+音箱是舞台上的演员：喇叭单元是眼睛（1x12 独眼，4x12 四只），增益决定表情，箱头类型决定帽子。拖动或滚轮调旋钮，按住 Shift 微调；效果器踩一脚开关；节目单点一下就换音色。
+
+## 点歌
+
+直接对 agent 说“我想弹《某首歌》，帮我调一下”。它会先读 [调音指南](tone_guide.md)：找音色库里有没有现成的、查原曲用的器材、换算成 THR 的箱头和旋钮，再一次调好，并把歌名和提示显示在界面上。界面里的“复制点歌单”会生成一句可以粘贴给 agent 的话。
+
+音色是近似，不是复刻，最后以你的耳朵为准。
+
 ## 接入 agent
 
 运行下面的命令，会按本机路径打印 Claude Code、Codex CLI、Cursor、Gemini CLI、VS Code 等的配置：
@@ -37,6 +47,7 @@
 | 工具 | 作用 |
 |---|---|
 | `amp_status` | 是否已连接、主音量上限 |
+| `tone_guide` | 调音指南：歌曲、风格、听感怎么变成参数 |
 | `list_options` | 全部箱头、箱体、效果类型和参数 |
 | `get_tone` | 读取当前音色 |
 | `set_tone` | 修改任意部分，没写的保持不变 |
@@ -68,8 +79,11 @@
 .venv\Scripts\python.exe test_mcp.py
 .venv\Scripts\python.exe test_sim.py
 .venv\Scripts\python.exe test_sim.py --fw150
+.venv\Scripts\python.exe ui_dev.py   # 用模拟音箱在浏览器里看界面
 ```
 
 ## 来源
 
 `thr2/` 的协议代码改自 [0xTHR-II](thr2/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](thr2/LICENSE-amp-workbench.txt)（MIT）。
+
+“一句话调音色”的流程参考了 [ampwright](https://github.com/dogakocak/ampwright)（MIT），指南内容是为 THR30II 重新写的。

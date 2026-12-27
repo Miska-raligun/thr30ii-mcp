@@ -29,8 +29,8 @@ class Api:
     def get_tone(self) -> dict:
         return self.worker.call("get")
 
-    def set_tone(self, changes: dict) -> dict:
-        return self.worker.call("set", changes)
+    def set_tone(self, changes: dict, title: str = "", comment: str = "") -> dict:
+        return self.worker.call("set", changes, str(title)[:80], str(comment)[:300])
 
     def undo(self) -> dict:
         return self.worker.call("undo")

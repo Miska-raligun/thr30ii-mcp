@@ -1,6 +1,7 @@
 """MCP 端到端测试：第三方 agent（手写 JSON-RPC）-> mcp_server.py -> 本机接口 -> 模拟音箱。"""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -66,16 +67,24 @@ try:
     rpc("notifications/initialized", notify=True)
     tools = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
     print("tools", sorted(tools))
-    assert len(tools) == 9 and all(t["description"] for t in tools.values())
+    assert len(tools) == 10 and all(t["description"] for t in tools.values())
     assert tool("amp_status")["connected"] and tool("amp_status")["max_master"] == 50
     assert "Crunch / Classic" in tool("list_options")["amps"]
+    guide = rpc("tools/call", {"name": "tone_guide", "arguments": {}})["result"]["content"][0]["text"]
+    for name in [*control.AMPS, *control.CABINETS]:  # 指南里不能出现音箱没有的型号，也不能漏掉
+        assert name in guide or name.split(" / ")[0] in ("Bass", "Acoustic", "Flat"), name
+    for row in re.findall(r"^\|[^|]+\| ([A-Z][^|]+ / \w+) \+ ([^|]+?) \|", guide, re.M):
+        assert row[0] in control.AMPS and row[1] in control.CABINETS, row
+    prompt = rpc("prompts/get", {"name": "song_tone", "arguments": {"song": "晴天"}})["result"]["messages"][0]["content"]["text"]
+    assert "晴天" in prompt and guide in prompt
     first = tool("get_tone")["tone"]
     assert first["amp"] == "Crunch / Classic" and first["master"] == 30, first
 
     amp.handle = lossy
     got = tool("set_tone", amp="crunch / boutique", cabinet="Boutique 2x12", gain=42, master=90, middle=62,
                compressor={"on": True, "sustain": 35}, modulation={"type": "chorus", "rate": 20},
-               reverb={"on": True, "type": "hall", "mix": 25, "decay": 40}, gate={"on": False, "threshold_db": -60})
+               reverb={"on": True, "type": "hall", "mix": 25, "decay": 40}, gate={"on": False, "threshold_db": -60}, title="晴天 - 前奏", comment="用琴颈拾音器")
+    assert ("card", "晴天 - 前奏", "用琴颈拾音器") in list(worker.out.queue)
     t = got["tone"]
     assert t["amp"] == "Crunch / Boutique" and t["cabinet"] == "Boutique 2x12" and t["gain"] == 42 and t["bass"] == 30, t
     assert t["master"] == 50 and "limit" in got["warnings"][0], got

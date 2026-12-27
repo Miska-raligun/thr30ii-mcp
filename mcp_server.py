@@ -25,6 +25,9 @@ import control
 HTTP_PORT = int(os.environ.get("THR_HTTP_PORT", "47831"))
 INSTRUCTIONS = """Controls a real Yamaha THR30II Wireless guitar amp over Bluetooth. Changes are audible immediately.
 
+For a song, a player or a style ("I want to play ..."), call tone_guide first and follow it: it has the workflow, what each
+amp resembles, starting points, and how to fix a tone from the user's feedback.
+
 Workflow: get_tone to see the current settings, then either set_tone with only the settings you want to change, or
 load_preset for a factory starting point. Every change can be reverted with undo. Call list_options for amp, cabinet
 and effect names. The user may be playing or turning knobs too, so read the tone again before building on it.
@@ -151,6 +154,18 @@ def list_options() -> dict:
 
 
 @server.tool(annotations=READ)
+def tone_guide() -> str:
+    """How to turn a song, player, style or complaint ("too muddy") into settings. Read it before designing a tone."""
+    return (Path(__file__).with_name("tone_guide.md")).read_text(encoding="utf-8")
+
+
+@server.prompt(title="Tone for a song")
+def song_tone(song: str) -> str:
+    """Set the amp up for a song."""
+    return f"I want to play this on my THR30II: {song}\n\nFollow this guide, then set the tone.\n\n{tone_guide()}"
+
+
+@server.tool(annotations=READ)
 def get_tone() -> dict:
     """Read the amp's current tone: amp, cabinet, knobs, effects, noise gate, and speaker volumes."""
     return call("get_tone")
@@ -170,6 +185,8 @@ def set_tone(
     delay: Delay | None = None,
     reverb: Reverb | None = None,
     gate: Gate | None = None,
+    title: Annotated[str | None, Field(max_length=80, description="Name shown in the app, such as the song and part")] = None,
+    comment: Annotated[str | None, Field(max_length=300, description="One short line for the player, shown in the app, in their language")] = None,
 ) -> dict:
     """Change any part of the current tone. Settings you leave out stay as they are.
 
@@ -182,7 +199,7 @@ def set_tone(
                         ("gate", gate)):
         if model is not None and (values := model.model_dump(exclude_none=True)):
             changes[name] = values
-    return call("set_tone", {"changes": changes})
+    return call("set_tone", {"changes": changes, "title": title or "", "comment": comment or ""})
 
 
 @server.tool(annotations=READ)

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THR30II 蓝牙调音台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mood="off">
+<main class="theatre">
+  <section class="stage" aria-label="音箱">
+    <div class="lights" aria-hidden="true"><i></i><i></i></div>
+    <div class="actor" id="actor">
+      <div class="hat" id="hat" aria-hidden="true"></div>
+      <div class="head">
+        <div class="plate">
+          <span class="badge">THR<b>30</b>II</span>
+          <span class="status" id="status" role="status"><i></i><span></span></span>
+          <span class="tubes" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+        <div class="pickers">
+          <div class="seg" id="category" role="group" aria-label="箱头类型"></div>
+          <div class="seg small" id="character" role="group" aria-label="箱头风格"></div>
+        </div>
+        <div class="panel"><div class="knobs" id="ampKnobs"></div><div class="knobs vol" id="volKnobs"></div></div>
+      </div>
+      <div class="cab" id="cab">
+        <div class="grille"><div class="face" id="face" aria-hidden="true"></div></div>
+        <label class="cabpick"><span>箱体</span><select id="cabSelect"></select></label>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="bubble" id="bubble" aria-live="polite"></div>
+      <div class="ticket" id="ticket"><small>正在演出</small><strong></strong><p></p></div>
+      <form class="request" id="request">
+        <label for="song">今天想弹哪首？</label>
+        <input id="song" maxlength="80" placeholder="歌名，最好带上歌手" autocomplete="off">
+        <button>复制点歌单</button>
+        <p>粘贴给接了 thr30ii 的 agent，它会替你调。</p>
+      </form>
+    </aside>
+    <div class="flames" aria-hidden="true"></div>
+  </section>
+  <section class="board" id="board" aria-label="效果器"></section>
+</main>
+<nav class="setlist" aria-label="音色库">
+  <h2>节目单</h2>
+  <input id="search" type="search" placeholder="搜音色" aria-label="搜音色">
+  <ul id="presets"></ul>
+  <label class="opt"><input type="checkbox" id="keep" checked> 换音色时保持主音量</label>
+  <label class="opt">agent 主音量上限 <select id="limit"></select></label>
+  <div class="actions">
+    <button id="import">导入音色</button><button id="save">存当前音色</button>
+    <button id="undo">撤销 agent</button><button id="restore">回到开场</button>
+  </div>
+</nav>
+<div class="toast" id="toast" role="status"></div>
+<dialog id="dialog"><form method="dialog"><h3></h3><p></p><input maxlength="60" autocomplete="off">
+  <div><button value="no" formnovalidate>算了</button><button value="yes" class="go">好</button></div></form></dialog>
+<script src="app.js"></script>
+</body>
+</html>
