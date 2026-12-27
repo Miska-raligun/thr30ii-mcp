@@ -93,6 +93,9 @@ pub fn configure(key: &str, model: &str, base_url: &str, api: &str) -> Result<Va
     if service.model.is_empty() {
         return invalid("还要填模型名，服务商的文档里有");
     }
+    if !service.openai && service.url.is_empty() && !service.model.starts_with("claude") {
+        return invalid("Claude 官方没有这个模型。要用别家的模型，请先填它的接口地址");
+    }
     if !key.is_empty() {
         secret::set(&service.account(), key).or_else(|e| invalid(format!("密钥没存上：{e}")))?;
     }

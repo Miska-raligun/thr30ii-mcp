@@ -230,14 +230,17 @@ $('#search').oninput = drawList
 // ---- 内置 AI ----
 let ai = {}
 const SERVICE = {
-  anthropic: { url: '不填就用 Claude 官方', model: '例如 claude-opus-5-6', models: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], urls: [], hint: '其他服务只要兼容 Anthropic 接口，填上它的地址就能用。' },
+  anthropic: { url: '不填就用 Claude 官方', model: '例如 claude-opus-5-6', models: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], hint: '不限 Claude：填上兼容服务的地址，模型名照它的文档填。点地址框可以选。',
+    urls: [['https://api.deepseek.com/anthropic', 'DeepSeek'], ['https://dashscope.aliyuncs.com/apps/anthropic', '通义千问'], ['https://api.moonshot.cn/anthropic', 'Kimi'], ['https://open.bigmodel.cn/api/anthropic', '智谱'], ['https://openrouter.ai/api', 'OpenRouter']] },
   openai: { url: '不填就用 OpenAI 官方', model: '按服务商文档填', models: [], hint: 'DeepSeek、通义、Kimi、OpenRouter 等都用这一种，点地址框可以选。本机的 Ollama 不用填密钥。',
     urls: [['https://api.openai.com/v1', 'OpenAI'], ['https://api.deepseek.com', 'DeepSeek'], ['https://dashscope.aliyuncs.com/compatible-mode/v1', '通义千问'], ['https://api.moonshot.cn/v1', 'Kimi'], ['https://open.bigmodel.cn/api/paas/v4', '智谱'], ['https://api.siliconflow.cn/v1', '硅基流动'], ['https://openrouter.ai/api/v1', 'OpenRouter'], ['http://localhost:11434/v1', '本机 Ollama']] },
 }
 function describeService() {
   const s = SERVICE[$('#aiApi').value], same = $('#aiApi').value === ai.api && $('#aiUrl').value.trim() === ai.base_url
-  $('#aiUrl').placeholder = s.url; $('#aiModel').placeholder = s.model; $('#aiHint').classList.remove('bad'); $('#aiHint').textContent = s.hint + '密钥只存在这台电脑上，每个服务分开存。'
-  $('#aiUrls').replaceChildren(...s.urls.map(([value, label]) => el('option', { value, label }))); $('#aiModels').replaceChildren(...s.models.map(value => el('option', { value })))
+  const other = !!$('#aiUrl').value.trim(), models = other ? [] : s.models // 别家服务的模型名只能照文档填，不推荐 Claude 的
+  if (other && s.models.includes($('#aiModel').value)) $('#aiModel').value = ''
+  $('#aiUrl').placeholder = s.url; $('#aiModel').placeholder = other ? '照服务商的文档填' : s.model; $('#aiHint').classList.remove('bad'); $('#aiHint').textContent = s.hint + '密钥只存在这台电脑上，每个服务分开存。'
+  $('#aiUrls').replaceChildren(...s.urls.map(([value, label]) => el('option', { value, label }))); $('#aiModels').replaceChildren(...models.map(value => el('option', { value })))
   $('#aiKey').placeholder = same && ai.has_key ? '已经存好了，要换才填' : '以前存过就不用再填'; $('#aiForget').hidden = !(same && ai.has_key)
 }
 function setupAI() {
@@ -254,6 +257,7 @@ function setupAI() {
 }
 $('#aiApi').onchange = () => { const same = $('#aiApi').value === ai.api; $('#aiUrl').value = same ? ai.base_url : ''; $('#aiModel').value = same ? ai.model : ''; describeService() }
 $('#aiUrl').oninput = describeService
+$('#aiModel').onfocus = () => $('#aiModel').select()
 $('#aiSetup').onclick = setupAI
 $('#aiForget').onclick = async () => { const r = await run('ai_forget'); if (r) { ai = r; $('#aiDialog').close('no'); toast('密钥删掉了') } }
 $('#aiDialog form').onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('#aiDialog').close('yes') } }

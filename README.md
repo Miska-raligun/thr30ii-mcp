@@ -35,7 +35,7 @@
 
 - 用的是你自己的 API 密钥，费用算在你的账户上。在“AI 设置”里选接口类型，再填地址、密钥和模型：
   - **OpenAI 兼容：** OpenAI、DeepSeek、通义千问、Kimi、智谱、OpenRouter 等（Chat Completions 接口）。本机的 Ollama 也用这种，不用填密钥。
-  - **Anthropic：** Claude，以及兼容 Anthropic 接口的其他服务。
+  - **Anthropic：** Claude，以及 DeepSeek、通义千问、Kimi、智谱等兼容 Anthropic 接口的服务，模型名自己填。
 - 密钥存在系统的凭据管理器里（Linux 是只有本人能读的文件），不会写进日志。每个服务分开存，不会发给别家。
 - 发给 AI 的只有你写的话、上一次的要求和当前音色。
 - 模型越强，音色越靠谱。用 Claude 官方接口时默认是 `claude-opus-5-6`，拒答时会自动换用备用模型。

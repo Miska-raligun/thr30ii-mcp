@@ -58,11 +58,11 @@
   <div><button value="no" formnovalidate>算了</button><button value="yes" class="go">好</button></div></form></dialog>
 <dialog id="aiDialog"><form method="dialog" autocomplete="off"><h3>AI 设置</h3>
   <p>用你自己的 API 密钥，费用算在你的账户上。点“替我调”时，会把你写的话和当前音色发给 AI。</p>
-  <label>接口类型 <select id="aiApi"><option value="anthropic">Anthropic（Claude）</option><option value="openai">OpenAI 兼容</option></select></label>
+  <label>接口类型 <select id="aiApi"><option value="anthropic">Anthropic 兼容</option><option value="openai">OpenAI 兼容</option></select></label>
   <label>接口地址 <input id="aiUrl" list="aiUrls" spellcheck="false"></label>
   <datalist id="aiUrls"></datalist>
   <label>API 密钥 <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
-  <label>模型 <input id="aiModel" list="aiModels" spellcheck="false"></label>
+  <label>模型名 <input id="aiModel" list="aiModels" spellcheck="false"></label>
   <datalist id="aiModels"></datalist>
   <p class="fine" id="aiHint"></p>
   <div><button type="button" id="aiForget">删掉密钥</button><button value="no" formnovalidate>算了</button><button value="yes" class="go">保存</button></div></form></dialog>
