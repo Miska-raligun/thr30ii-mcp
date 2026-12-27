@@ -111,3 +111,7 @@ cargo run -- --demo                             # 用模拟音箱打开窗口
 协议代码移植自 [0xTHR-II](licenses/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](licenses/LICENSE-amp-workbench.txt)（MIT）。谱的显示和播放用 [alphaTab](https://github.com/CoderLine/alphaTab) 1.9.0（[MPL-2.0](licenses/LICENSE-alphaTab.txt)，原样使用），连同它的 [Bravura](licenses/LICENSE-Bravura.txt) 字体（OFL）和 [Sonivox](licenses/LICENSE-sonivox.txt) 音源（Apache-2.0）。
 
 “一句话调音色”的流程参考了 [ampwright](https://github.com/dogakocak/ampwright)（MIT），指南内容是为 THR30II 重新写的。
+
+## 许可证
+
+本项目用 [MIT](LICENSE)。第三方代码和字体、音色库仍用各自的许可证，见 [licenses](licenses)。
