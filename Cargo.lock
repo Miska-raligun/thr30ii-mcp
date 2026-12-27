@@ -3149,7 +3149,7 @@ dependencies = [
 
 [[package]]
 name = "thr30ii"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anthropic",
  "btleplug",

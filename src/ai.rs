@@ -1,6 +1,6 @@
 //! 内置 AI：把歌名或一句描述变成音色。支持 Anthropic 和 OpenAI 两种接口，密钥由用户自己填，只存在本机。
 
-use crate::control::{self, AMP_KNOBS, EFFECTS};
+use crate::control::{self, AMP_KNOBS, AMPS, CABINETS, EFFECTS};
 use crate::error::{Result, control as invalid};
 use crate::store;
 use anthropic::types::beta::messages::{
@@ -20,7 +20,8 @@ Decide quickly from what you know: no long deliberation, no questions. Answer wi
 Fields:
 - \"title\": the song and part, or a short name for the sound. \"comment\": one short playing tip such as the pickup or tuning; say so if you're \
 unsure about the original gear. Both in the user's language.
-- \"amp\", \"cabinet\": exact names from the lists below, e.g. \"Lead / Boutique\", \"British 2x12\".
+- \"amp\": exactly one name from the table below, such as \"Lead / Boutique\".
+- \"cabinet\": exactly one name from the cabinet list, without the brand, such as \"British 2x12\".
 - \"gain\", \"bass\", \"middle\", \"treble\": 0 to 100. High-gain amps rarely need gain above 70.
 - Effects, each an object with \"type\" and its settings, 0 to 100:
 ";
@@ -46,6 +47,7 @@ fn instructions(fresh: bool) -> String {
     if !fresh {
         text += &format!("\n\n## {}", section("Adjusting"));
     }
+    text += &format!("\n\nCabinet list: {}", CABINETS.join(", "));
     text + &format!("\n\n## {}", section("Amps and what they resemble"))
 }
 
@@ -185,14 +187,43 @@ mod secret {
     }
 }
 
+/// AI 写的名字不一定一字不差，比如“Marshall 4x12”。按名字和手册里的品牌挑最像的，一点都不像就不改这一项。
+fn closest(wanted: &str, names: &[&'static str]) -> Option<&'static str> {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
+    let said = words(wanted);
+    let guide = section("Amps and what they resemble");
+    let cabinets = guide.split("Cabinets: ").nth(1).unwrap_or("").replace('\n', " ");
+    let about = |name: &str| {
+        let row = guide.lines().find_map(|l| l.strip_prefix(&format!("| {name} |"))).and_then(|l| l.split('|').next());
+        let brand = cabinets.split(&['.', ';']).find_map(|c| c.trim().strip_prefix(name));
+        words(row.or(brand).unwrap_or(""))
+    };
+    let mut best = (0, None);
+    for name in names {
+        let own = words(name);
+        // 名字里的词比品牌重要；全写对的一定最高
+        let score = said.iter().map(|w| if own.contains(w) { 2 } else { i32::from(about(name).contains(w)) }).sum::<i32>() * 2 + i32::from(own.iter().all(|w| said.contains(w))) * 3;
+        if score > best.0 {
+            best = (score, Some(*name));
+        }
+    }
+    best.1
+}
+
 /// 把 AI 的回答变成 set_tone 的改动：丢掉无关参数，把数值收进范围。
 /// tone 是音箱当前的音色；fresh 表示从头设计，没提到的效果都关掉。
 pub fn changes(answer: &Value, tone: &Value, fresh: bool) -> Map<String, Value> {
-    let clamp = |v: &Value, lo: f64, hi: f64| v.as_f64().map(|n| json!(n.clamp(lo, hi)));
+    // 数字有时会带引号
+    let clamp = |v: &Value, lo: f64, hi: f64| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()).filter(|n| n.is_finite()).map(|n| json!(n.clamp(lo, hi)));
     let mut out = Map::new();
-    for name in ["amp", "cabinet"] {
-        if answer[name].is_string() {
-            out.insert(name.into(), answer[name].clone());
+    for (name, names) in [("amp", AMPS.map(|(_, n)| n).as_slice()), ("cabinet", CABINETS.as_slice())] {
+        let Some(wanted) = answer[name].as_str() else { continue };
+        let found = closest(wanted, names);
+        if found != Some(wanted) {
+            crate::log!("AI wrote {name} {wanted:?}, using {found:?}");
+        }
+        if let Some(found) = found {
+            out.insert(name.into(), json!(found));
         }
     }
     for (name, _) in AMP_KNOBS {
@@ -489,6 +520,27 @@ mod tests {
         let tone = json!({"reverb": {"on": true, "type": "hall", "mix": 10}});
         assert_eq!(json!(changes(&json!({"reverb": {"mix": 30}}), &tone, false)), json!({"reverb": {"on": true, "type": "hall", "mix": 30.0}}), "只改一项，别的不动");
         assert!(changes(&json!({"title": "空的"}), &tone, true).is_empty());
+    }
+
+    #[test]
+    fn loose_names_find_the_right_model() {
+        let amps = AMPS.map(|(_, n)| n);
+        for name in CABINETS {
+            assert_eq!(closest(name, &CABINETS), Some(name));
+        }
+        for name in amps {
+            assert_eq!(closest(name, &amps), Some(name));
+        }
+        for (wanted, cabinet) in [("British 4x12 Marshall", "British 4x12"), ("Marshall 4x12", "British 4x12"), ("Mesa 4x12", "American 4x12"), ("Vox AC30 2x12", "British 2x12"),
+            ("vintage 4X12 (Bogner)", "Vintage 4x12"), ("Marshall Bluesbreaker", "British Blues"), ("Fender Twin 2x12", "American 2x12"), ("bypass", "Bypass")] {
+            assert_eq!(closest(wanted, &CABINETS), Some(cabinet), "{wanted}");
+        }
+        for (wanted, amp) in [("Lead/Boutique", "Lead / Boutique"), ("Marshall JCM800", "Lead / Modern"), ("Hi-Gain / Modern", "Hi Gain / Modern"), ("Matchless DC-30", "Crunch / Classic")] {
+            assert_eq!(closest(wanted, &amps), Some(amp), "{wanted}");
+        }
+        assert_eq!(closest("???", &CABINETS), None);
+        let got = changes(&json!({"cabinet": "???", "gain": "68"}), &Value::Null, false);
+        assert_eq!(json!(got), json!({"gain": 68.0}), "认不出的箱体不改，别的照调");
     }
 
     #[test]

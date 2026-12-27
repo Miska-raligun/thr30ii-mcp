@@ -410,7 +410,7 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     assert!(error(ui("ai", json!(["晴天"]))).contains("密钥"));
     assert_eq!(ui("ai_save", json!(["", "", "", "anthropic"])), config, "换回来还记得原来的密钥");
 
-    let tone = json!({"title": "晴天 - 间奏", "comment": "用琴颈拾音器。", "amp": "Lead / Boutique", "cabinet": "British 2x12", "gain": 68, "master": 95, "bass": 48, "middle": 62, "treble": 58,
+    let tone = json!({"title": "晴天 - 间奏", "comment": "用琴颈拾音器。", "amp": "Lead/Boutique", "cabinet": "Vox AC30 2x12", "gain": 68, "master": 95, "bass": 48, "middle": 62, "treble": 58,
         "compressor": {"on": false, "sustain": 20, "level": 50},
         "modulation": {"on": false, "type": "tremolo", "mix": 1, "rate": 2, "speed": 33, "depth": 4, "feedback": 5, "predelay": 6},
         "delay": {"on": true, "type": "tape", "mix": 18, "time": 38, "feedback": 30, "bass": 50, "treble": 50},
