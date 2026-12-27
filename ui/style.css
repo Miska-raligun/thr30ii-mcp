@@ -78,10 +78,13 @@ button, select, label { cursor: pointer; }
 .ticket { border: var(--line); border-radius: 6px; background: var(--sun); padding: 9px 13px; transform: rotate(-1.5deg); }
 .ticket:not(.on) { display: none; } .ticket small { font-weight: 700; } .ticket strong { display: block; font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; } .ticket p { font-size: 13px; }
 .request { border: var(--line); border-radius: 12px; background: var(--cream); padding: 10px 12px; }
-.request label { font-weight: 800; font-size: 15px; } .request input { width: 100%; margin: 6px 0; } .request p { font-size: 12px; margin-top: 6px; } .request button { width: 100%; }
+.request label { font-weight: 800; font-size: 15px; } .request header { display: flex; justify-content: space-between; align-items: center; }
+.request textarea { width: 100%; margin: 6px 0 4px; font: inherit; color: inherit; background: #fff; border: 2px solid var(--ink); border-radius: 9px; padding: 6px 8px; resize: none; user-select: text; }
+.request .go { width: 100%; } .request .go:disabled { opacity: .75; cursor: progress; } .request header button { font-size: 12px; padding: 2px 7px; }
+.thinking .actor { animation: ponder 1.6s ease-in-out infinite; } @keyframes ponder { 50% { transform: rotate(2.2deg); } }
 input:not([type=checkbox]) { border: 2px solid var(--ink); border-radius: 8px; background: #fff; padding: 5px 9px; min-width: 0; user-select: text; }
 .request button, .actions button, dialog button { border: 2px solid var(--ink); border-radius: 9px; background: var(--paper); padding: 5px 8px; font-weight: 700; }
-.request button, dialog .go { background: var(--teal); color: #fff; }
+.request .go, dialog .go { background: var(--teal); color: #fff; }
 button:active { transform: translateY(2px); }
 
 .flames { position: absolute; z-index: 1; inset: auto 0 52px; height: 150px; display: flex; pointer-events: none; opacity: clamp(0, (var(--heat) - .66) * 6, 1); transition: opacity .4s; }
@@ -114,10 +117,13 @@ button:active { transform: translateY(2px); }
 .toast.on { transform: translate(-50%, 0); }
 dialog { margin: auto; border: var(--line); border-radius: 16px; background: var(--paper); padding: 20px; width: 380px; color: var(--ink); } dialog::backdrop { background: rgb(28 18 16 / .6); }
 dialog h3 { font-size: 19px; } dialog p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; } dialog input { width: 100%; } dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; } dialog button { padding: 6px 18px; }
-@media (max-height: 800px) { .hat { height: 44px; } .request p { display: none; } }
+@media (max-height: 800px) { .hat { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 1200px) {
   .stage { grid-template-columns: minmax(0, 1fr) 200px; gap: 14px; padding: 10px 14px 0 16px; }
   .head { padding: 8px 10px 9px; } .panel { padding: 6px 5px 4px; } .seg button { padding: 4px 3px; font-size: 12px; } .knobs { gap: 0; } .knobs.vol { padding-left: 4px; }
   .knob { width: 58px; } .board { gap: 7px; padding: 10px; } .pedal { padding: 7px 5px 8px; } .pedal .knob .dial { width: 34px; height: 34px; } .pedal .knob .dial::after { top: 4px; height: 11px; transform-origin: 50% 13px; } .pedal .knob span { font-size: 11px; }
 }
+
+#aiDialog label { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700; }
+#aiDialog .fine { font-size: 12px; } #aiForget { margin-right: auto; }

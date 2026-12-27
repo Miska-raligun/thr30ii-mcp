@@ -1,0 +1,269 @@
+//! MCP 服务，任何支持 MCP 的 agent 都能用：stdio，或 http://127.0.0.1:47831/mcp。
+//!
+//! 它不直接连音箱，只把指令转给调音程序；程序没开时会自动打开。
+
+use crate::control::{self, AMP_KNOBS, EFFECTS};
+use crate::error::{Error, Result, control as invalid};
+use crate::{api, store};
+use serde_json::{Map, Value, json};
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tiny_http::Method;
+
+const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const GUIDE: &str = include_str!("../tone_guide.md");
+const INSTRUCTIONS: &str = "Controls a real Yamaha THR30II Wireless guitar amp over Bluetooth. Changes are audible immediately.
+
+For a song, a player or a style (\"I want to play ...\"), call tone_guide first and follow it: it has the workflow, what each amp resembles, \
+starting points, and how to fix a tone from the user's feedback.
+
+Workflow: get_tone to see the current settings, then either set_tone with only the settings you want to change, or load_preset for a factory \
+starting point. Every change can be reverted with undo. Call list_options for amp, cabinet and effect names. The user may be playing or turning \
+knobs too, so read the tone again before building on it.
+
+Rough guide: Clean and Crunch amps suit clean, country, funk and blues; Lead and Hi Gain suit rock and metal; Acoustic, Bass and Flat are for \
+those instruments. gain sets distortion, master sets loudness. The user sets a master limit in the app, and it can't be raised from here. Tones \
+live in the amp's current settings only: this server never writes the amp's five user memories. save_tone saves to the computer.";
+
+fn object(properties: Value, required: &[&str]) -> Value {
+    json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
+}
+
+fn percent(description: &str) -> Value {
+    let mut v = json!({"type": "number", "minimum": 0, "maximum": 100});
+    if !description.is_empty() {
+        v["description"] = json!(description);
+    }
+    v
+}
+
+fn tone_schema() -> Value {
+    let mut p = Map::new();
+    p.insert("amp".into(), json!({"type": "string", "description": "Amp model from list_options, for example 'Crunch / Boutique'"}));
+    p.insert("cabinet".into(), json!({"type": "string", "description": "Cabinet from list_options, for example 'British 4x12'"}));
+    for (name, _) in AMP_KNOBS {
+        p.insert(name.into(), percent(if name == "master" { "Loudness of this tone. Capped at the user's limit." } else { "" }));
+    }
+    for (name, _, types) in EFFECTS {
+        let mut inner = Map::from_iter([("on".to_string(), json!({"type": "boolean"}))]);
+        if types.len() > 1 {
+            inner.insert("type".into(), json!({"type": "string", "enum": types.iter().map(|(t, _)| *t).collect::<Vec<_>>()}));
+        }
+        for (_, model) in types {
+            for s in control::settings_of(name, model) {
+                let used: Vec<_> = types.iter().filter(|(_, m)| control::settings_of(name, m).contains(&s)).map(|(t, _)| *t).collect();
+                inner.insert(s.into(), percent(&if used.len() == types.len() { String::new() } else { used.join(", ") }));
+            }
+        }
+        p.insert(name.into(), object(inner.into(), &[]));
+    }
+    p.insert("gate".into(), object(json!({"on": {"type": "boolean"}, "threshold_db": {"type": "number", "minimum": -96, "maximum": 0}, "release": percent("")}), &[]));
+    p.insert("title".into(), json!({"type": "string", "maxLength": 80, "description": "Name shown in the app, such as the song and part"}));
+    p.insert("comment".into(), json!({"type": "string", "maxLength": 300, "description": "One short line for the player, shown in the app, in their language"}));
+    object(p.into(), &[])
+}
+
+fn tools() -> Value {
+    let read = json!({"readOnlyHint": true, "openWorldHint": false});
+    let change = |destructive: bool, idempotent: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": false});
+    let tool = |name: &str, description: &str, schema: Value, hints: &Value| json!({"name": name, "description": description, "inputSchema": schema, "annotations": hints});
+    let none = || object(json!({}), &[]);
+    let string = |d: &str| json!({"type": "string", "description": d});
+    json!([
+        tool("amp_status", "Check whether the amp is connected, and the user's master volume limit. Opens the app if it isn't running.", none(), &read),
+        tool("list_options", "List every amp model, cabinet, effect type, and the settings each effect type has.", none(), &read),
+        tool("tone_guide", "How to turn a song, player, style or complaint (\"too muddy\") into settings. Read it before designing a tone.", none(), &read),
+        tool("get_tone", "Read the amp's current tone: amp, cabinet, knobs, effects, noise gate, and speaker volumes.", none(), &read),
+        tool("set_tone", "Change any part of the current tone. Settings you leave out stay as they are.\n\nTurning an effect's settings doesn't switch it on: pass \
+on=true as well. Changing an effect's type loads that type's default settings, except the ones you pass. Returns the tone as read back from the amp.", tone_schema(), &change(false, true)),
+        tool("list_presets", "List presets on this computer: the user's saved tones (marked with a star) and Yamaha's factory presets.",
+             object(json!({"query": string("Words to search for in preset names")}), &[]), &read),
+        tool("load_preset", "Load a preset into the amp's current tone. Returns the tone as read back from the amp.",
+             object(json!({"name": {"type": "string"}, "keep_master": {"type": "boolean", "default": true, "description": "Keep the current master volume instead of the preset's"}}), &["name"]), &change(false, true)),
+        tool("import_presets", "Copy .thrl6p preset files (exported by THR Remote or downloaded) into the preset library.\n\nDoesn't change the sound: call load_preset with a \
+returned name to play it. Existing presets are never overwritten.", object(json!({"path": string("Full path of a .thrl6p file, or a folder of them")}), &["path"]), &change(false, true)),
+        tool("undo", "Go back to the tone before the last change made through this server. Can be repeated.", none(), &change(false, false)),
+        tool("save_tone", "Save the current tone to the computer as a preset. Doesn't touch the amp's user memories.",
+             object(json!({"name": {"type": "string"}, "overwrite": {"type": "boolean", "default": false}}), &["name"]), &change(true, false)),
+    ])
+}
+
+fn start_app() -> std::io::Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg("--auto").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0000_0008); // DETACHED_PROCESS
+    command.spawn().map(drop)
+}
+
+/// 确保程序已打开、音箱已连上，再执行。
+fn call(method: &str, params: Value, need_amp: bool) -> Result<Value> {
+    let (mut started, end) = (false, Instant::now() + Duration::from_secs(45));
+    loop {
+        let message = match api::call("status", &json!({}), Duration::from_secs(5)) {
+            Ok(s) if s["connected"] == true || !need_amp => break,
+            Ok(s) => s["message"].as_str().unwrap_or("").to_string(),
+            Err(e) => {
+                if matches!(e, Error::Link(_)) && !std::mem::replace(&mut started, true) {
+                    start_app().or_else(|e| invalid(format!("Can't open the app: {e}")))?;
+                }
+                format!("The app isn't reachable ({e}).")
+            }
+        };
+        if Instant::now() > end {
+            return invalid(format!("The amp isn't connected. App status: {message} Ask the user to turn the amp on, turn off Bluetooth on phones and \
+tablets that used it, and restart the amp if needed."));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    api::call(method, &params, Duration::from_secs(60)).map_err(|e| if let Error::Link(e) = e { Error::Control(format!("Lost contact with the app: {e}")) } else { e })
+}
+
+fn without_nulls(v: &Value) -> Map<String, Value> {
+    let keep = |v: &Value| if v.is_object() { without_nulls(v).into() } else { v.clone() };
+    v.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), keep(v))).collect()
+}
+
+fn run_tool(name: &str, args: &Value) -> Result<String> {
+    let mut args = without_nulls(args);
+    let result = match name {
+        "tone_guide" => return Ok(GUIDE.into()),
+        "list_options" => control::options(),
+        "amp_status" => call("status", json!({}), false)?,
+        "set_tone" => {
+            let title = args.remove("title").unwrap_or_default();
+            let comment = args.remove("comment").unwrap_or_default();
+            args.retain(|_, v| v.as_object().is_none_or(|o| !o.is_empty()));
+            call("set_tone", json!({"changes": args, "title": title, "comment": comment}), true)?
+        }
+        "import_presets" => {
+            let given = args.get("path").and_then(Value::as_str).unwrap_or("").trim().trim_matches('"').to_string();
+            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+            let path = match (given.strip_prefix('~'), home) {
+                (Some(rest), Some(home)) => home.join(rest.trim_start_matches(['/', '\\'])),
+                _ => given.into(),
+            };
+            let path = std::path::absolute(path).or_else(|e| invalid(e.to_string()))?;
+            call(name, json!({"path": path.to_string_lossy()}), false)?
+        }
+        "list_presets" => call(name, args.into(), false)?,
+        "get_tone" | "load_preset" | "undo" | "save_tone" => call(name, args.into(), true)?,
+        _ => return invalid(format!("Unknown tool {name:?}.")),
+    };
+    Ok(serde_json::to_string_pretty(&result).unwrap())
+}
+
+/// 处理一条 JSON-RPC 消息；通知没有回复。
+pub fn handle(message: &Value) -> Option<Value> {
+    let id = message.get("id")?.clone();
+    let method = message["method"].as_str()?; // 没有 method 的是对方的回复，不用管
+    let p = &message["params"];
+    let result = match method {
+        "initialize" => {
+            let wanted = p["protocolVersion"].as_str().unwrap_or("");
+            let version = VERSIONS.iter().find(|v| **v == wanted).unwrap_or(&VERSIONS[0]);
+            Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}, "prompts": {}}, "instructions": INSTRUCTIONS,
+                      "serverInfo": {"name": "thr30ii", "title": "Yamaha THR30II", "version": env!("CARGO_PKG_VERSION")}}))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({"tools": tools()})),
+        "tools/call" => {
+            let (text, failed) = run_tool(p["name"].as_str().unwrap_or(""), &p["arguments"]).map_or_else(|e| (e.to_string(), true), |t| (t, false));
+            Ok(json!({"content": [{"type": "text", "text": text}], "isError": failed}))
+        }
+        "prompts/list" => Ok(json!({"prompts": [{"name": "song_tone", "title": "Tone for a song", "description": "Set the amp up for a song.",
+                                                 "arguments": [{"name": "song", "required": true}]}]})),
+        "prompts/get" if p["name"] == "song_tone" => {
+            let song = p["arguments"]["song"].as_str().unwrap_or("");
+            let text = format!("I want to play this on my THR30II: {song}\n\nFollow this guide, then set the tone.\n\n{GUIDE}");
+            Ok(json!({"description": "Set the amp up for a song.", "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}))
+        }
+        "prompts/get" => Err((-32602, "Unknown prompt")),
+        _ => Err((-32601, "Method not found")),
+    };
+    Some(match result {
+        Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+        Err((code, text)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": text}}),
+    })
+}
+
+pub fn answer(raw: &[u8]) -> Option<String> {
+    match serde_json::from_slice::<Value>(raw) {
+        Ok(Value::Array(batch)) => {
+            let replies: Vec<_> = batch.iter().filter_map(handle).collect();
+            (!replies.is_empty()).then(|| json!(replies).to_string())
+        }
+        Ok(message) => handle(&message).map(|r| r.to_string()),
+        Err(_) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}).to_string()),
+    }
+}
+
+pub fn run_stdio() {
+    // 工具调用可能要等音箱几十秒，放到另一个线程，期间仍能回应 ping；调用之间保持先后顺序
+    static OUT: Mutex<()> = Mutex::new(());
+    fn send(text: String) {
+        let _guard = OUT.lock().unwrap();
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{text}").and_then(|_| out.flush());
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let slow = std::thread::spawn(move || rx.into_iter().filter_map(|m| answer(&m)).for_each(send));
+    for line in std::io::stdin().lock().split(b'\n').map_while(|l| l.ok()) {
+        if line.trim_ascii().is_empty() {
+            continue;
+        }
+        if serde_json::from_slice::<Value>(&line).is_ok_and(|m| m["method"] == "tools/call") {
+            let _ = tx.send(line);
+        } else if let Some(text) = answer(&line) {
+            send(text);
+        }
+    }
+    drop(tx);
+    let _ = slow.join();
+}
+
+pub fn http_port() -> u16 {
+    store::port("THR_HTTP_PORT", 47831)
+}
+
+pub fn run_http() -> std::result::Result<(), String> {
+    let port = http_port();
+    api::each(api::bind(port)?, move |mut request| {
+        // 网页带着 Origin 来，一律拒绝，免得随便一个网站就能控制音箱
+        if !api::local_host(&request, port) || api::header(&request, "Origin").is_some() {
+            return api::reply(request, 403, "text/plain", "Forbidden".into());
+        }
+        if request.url().split('?').next() != Some("/mcp") {
+            return api::reply(request, 404, "text/plain", "Not found".into());
+        }
+        if *request.method() != Method::Post {
+            return api::reply(request, 405, "text/plain", "Method not allowed".into());
+        }
+        match api::body(&mut request).map(|b| answer(&b)) {
+            Some(Some(text)) => api::reply(request, 200, "application/json", text),
+            Some(None) => api::reply(request, 202, "application/json", String::new()),
+            None => api::reply(request, 413, "text/plain", "Too large".into()),
+        }
+    });
+    loop {
+        std::thread::park();
+    }
+}
+
+pub fn print_config() -> String {
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("thr30ii".into());
+    let entry = json!({"command": exe, "args": ["mcp"]});
+    let mut code = json!({"type": "stdio"});
+    code.as_object_mut().unwrap().extend(entry.as_object().unwrap().clone());
+    let pretty = |v: Value| serde_json::to_string_pretty(&v).unwrap();
+    format!(
+        "# Cursor / Claude Desktop / Gemini CLI / Cline 等 (JSON)\n{}\n\n# VS Code (.vscode/mcp.json)\n{}\n\n# Claude Code\nclaude mcp add --scope user thr30ii -- \"{exe}\" mcp\n\n\
+# Codex CLI\ncodex mcp add thr30ii -- \"{exe}\" mcp\n\n# 只支持 HTTP 的 agent：先运行 \"{exe}\" mcp --http，再填\nhttp://127.0.0.1:{}/mcp",
+        pretty(json!({"mcpServers": {"thr30ii": entry}})),
+        pretty(json!({"servers": {"thr30ii": code}})),
+        http_port()
+    )
+}

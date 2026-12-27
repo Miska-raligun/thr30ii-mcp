@@ -3,9 +3,8 @@ const $ = (s, root = document) => root.querySelector(s)
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n }
 const pick = list => list[Math.floor(Math.random() * list.length)]
 
-// ---- 后端：pywebview 窗口、Rust 窗口（window.thr）或开发用的 HTTP ----
+// ---- 后端 ----
 async function api(method, ...args) {
-  if (window.thr) return window.thr(method, args)
   if (window.pywebview) return window.pywebview.api[method](...args)
   const reply = await fetch('/ui-api', { method: 'POST', body: JSON.stringify([method, args]) })
   if (!reply.ok) throw Error('后端没有回应')
@@ -45,7 +44,8 @@ const QUIPS = {
 const LINES = {
   off: ['人呢？音箱开机了吗？', '我还在睡，先把音箱打开。', '手机和 iPad 的蓝牙关一下，它们老插队。'], busy: ['正在满屋子找音箱…', '喂？听得到吗？'], ok: ['来了来了，开演！', '连上了，手可以痒了。'],
   hot: ['烫烫烫烫烫！', '再拧下去我要申报烟花了。', '这不是失真，这是失控。'], loud: ['物业的电话要存一下吗？', '楼下的狗开始跟唱了。'], mute: ['主音量是 0，我在演默剧。'], bypass: ['箱体请假了，我裸奔上岗。'],
-  on: ['踩得好！', '脚感不错。', '这一脚很专业。'], offp: ['收工一个。', '好，它下班了。'], load: ['换装完毕！', '下一个节目，走起。', '这身怎么样？'], agent: ['有高人指点，我变了。', 'agent 说这样好听，你评评理。'],
+  on: ['踩得好！', '脚感不错。', '这一脚很专业。'], offp: ['收工一个。', '好，它下班了。'], load: ['换装完毕！', '下一个节目，走起。', '这身怎么样？'], agent: ['有高人指点，我变了。', '换好了，你弹弹看。', 'AI 说这样好听，你评评理。'],
+  think: ['别催，我在翻乐谱。', '让我想想他当年用的什么箱子…', '嗯…这首有点东西。', '正在脑内试音，勿扰。'], stuck: ['卡壳了，再来一次？', '这单没调成，看下面的提示。'],
 }
 
 // ---- 旋钮 ----
@@ -212,10 +212,38 @@ $('#import').onclick = async () => {
 $('#undo').onclick = () => run('undo')
 $('#restore').onclick = () => run('restore')
 $('#search').oninput = drawList
-$('#request').onsubmit = e => {
-  e.preventDefault(); const song = $('#song').value.trim(); if (!song) { $('#song').focus(); return toast('先写个歌名') }
-  const box = el('textarea', { value: `用 thr30ii 帮我把音箱调成适合弹《${song}》的音色。先看 tone_guide，再直接调好。` }); document.body.append(box); box.select()
-  const ok = document.execCommand('copy'); box.remove(); toast(ok ? '复制好了，去粘贴给 agent' : '没复制成功，再点一次'); if (ok) say(['这首我熟！', '点歌收到，等指挥。'], true)
+// ---- 内置 AI ----
+let ai = {}
+function setupAI() {
+  const d = $('#aiDialog'); $('#aiKey').value = ''; $('#aiKey').placeholder = ai.has_key ? '已经存好了，要换才填' : '在 platform.claude.com 创建'
+  $('#aiModel').value = ai.model; $('#aiUrl').value = ai.base_url; $('#aiForget').hidden = !ai.has_key; d.returnValue = 'no'; d.showModal()
+  return new Promise(done => {
+    d.onclose = async () => {
+      const key = $('#aiKey').value; $('#aiKey').value = ''
+      if (d.returnValue !== 'yes') return done(false)
+      const r = await run('ai_save', key, $('#aiModel').value, $('#aiUrl').value)
+      if (r) { ai = r; toast(ai.has_key ? 'AI 设置存好了' : '存好了，不过还没填密钥') }
+      done(!!r && ai.has_key)
+    }
+  })
+}
+$('#aiSetup').onclick = setupAI
+$('#aiForget').onclick = async () => { const r = await run('ai_forget'); if (r) { ai = r; $('#aiDialog').close('no'); toast('密钥删掉了') } }
+$('#aiDialog form').onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('#aiDialog').close('yes') } }
+$('#song').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#request').requestSubmit() } }
+$('#request').onsubmit = async e => {
+  e.preventDefault(); const go = $('#aiGo'), wish = $('#song').value.trim()
+  if (go.disabled) return
+  if (!wish) { $('#song').focus(); return toast('先写首歌，或者说说想要什么声音') }
+  if (mood.state !== 'ok') return toast('先连上音箱再点歌')
+  if (!ai.has_key && !await setupAI()) return
+  go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
+  let n = 0; const timer = setInterval(() => { go.textContent = `正在琢磨… ${++n} 秒`; if (n % 8 === 0) say(LINES.think, true) }, 1000); go.textContent = '正在琢磨…'
+  const r = await run('ai', wish)
+  clearInterval(timer); go.disabled = false; go.textContent = '替我调'; document.body.classList.remove('thinking')
+  if (!r) return say(LINES.stuck, true)
+  $('#song').value = ''; const missed = r.not_accepted_by_amp || []
+  if (missed.length) toast(`有 ${missed.length} 项音箱没接受：${missed.join('、')}`); else if (r.warnings) toast('主音量已按你设的上限压住')
 }
 
 const HANDLE = {
@@ -229,7 +257,7 @@ const HANDLE = {
   error: text => { waiting = ''; drawList(); toast(text) }, note: toast,
 }
 async function start() {
-  info = await api('boot'); presets = info.presets
+  info = await api('boot'); presets = info.presets; ai = info.ai || {}
   const seg = (id, names, choose) => $(id).append(...Object.entries(names).map(([v, text]) => { const b = el('button', { textContent: text, onclick: () => choose(v) }); b.dataset.v = v; return b }))
   const amp = (category, character) => { const id = Object.keys(info.amps).find(k => info.amps[k] === `${category} / ${character}`); if (id) { setAmp(id); hop(); feel(); run('model', 'Amp', id) } }
   seg('#category', CATEGORY, v => amp(v, mood.character || 'Classic')); seg('#character', CHARACTER, v => amp(mood.category || 'Clean', v))
@@ -240,8 +268,9 @@ async function start() {
   $('#limit').append(...Array.from({ length: 10 }, (_, i) => el('option', { textContent: (i + 1) * 10 }))); $('#limit').value = Math.round(info.limit / 10) * 10; $('#limit').onchange = e => run('set_limit', +e.target.value)
   $('.flames').append(...Array.from({ length: 16 }, () => { const i = el('i'); i.style.animationDelay = -Math.random() + 's'; return i }))
   mood.state = ''; drawFace(); showStatus(...info.status); if (info.state) showState(...info.state); showCard(info.card); drawList()
+  let cursor = info.cursor
   for (;;) {
-    try { for (const [kind, ...args] of await api('poll')) if (HANDLE[kind]) HANDLE[kind](...args) } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 1000)) }
+    try { const [next, events] = await api('poll', cursor); cursor = next; for (const [kind, ...args] of events) if (HANDLE[kind]) HANDLE[kind](...args) } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 1000)) }
   }
 }
-if (window.thr || location.pathname.startsWith('/dev')) start(); else if (window.pywebview && window.pywebview.api && window.pywebview.api.boot) start(); else addEventListener('pywebviewready', start, { once: true })
+if (location.protocol === 'thr:' || location.hostname === 'thr.localhost' || location.pathname.startsWith('/dev')) start(); else if (window.pywebview && window.pywebview.api && window.pywebview.api.boot) start(); else addEventListener('pywebviewready', start, { once: true })

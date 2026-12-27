@@ -1,26 +1,29 @@
 # thr30ii-mcp
 
-在 Windows 上用蓝牙调 Yamaha THR30II Wireless 的音色，不用插线。可以自己在界面里调，也可以让 AI agent 通过 MCP 调。
+用蓝牙调 Yamaha THR30II Wireless 的音色，不用插线。可以自己在界面里调，可以写一句话让内置 AI 调，也可以让 AI agent 通过 MCP 调。
 
 非官方项目，与 Yamaha、Line 6 无关。
 
 ```
-任何 MCP agent ──stdio / HTTP──> mcp_server.py ──本机接口──> app.py（界面，独占蓝牙）──BLE──> THR30II
+任何 MCP agent ──stdio / HTTP──> thr30ii mcp ──本机接口──> thr30ii（界面，独占蓝牙）──BLE──> THR30II
 ```
 
-蓝牙连接始终由界面程序持有，所以换音色不用断线重连，手动调和 agent 调可以同时用。
+用 Rust 写成，一个程序文件包含全部功能。蓝牙连接始终由界面程序持有，所以换音色不用断线重连，手动调和 AI 调可以同时用。
 
 ## 安装
 
-需要 Windows 10/11、Python 3.12 以上。
-
-1. 双击 `setup.bat` 安装依赖。
+1. 从 [Releases](../../releases) 下载对应系统的文件，放到固定的位置。
 2. 关掉 iPad 和手机的蓝牙（音箱同时只接受一个控制端），把音箱关机再开机。
-3. 双击 `start.bat`。左上角变成绿点就是连上了。
+3. 打开程序。左上角变成绿点就是连上了。第一次会和电脑配对。
 
 音箱上的蓝牙灯不亮也可能已经连上，以绿点为准。
 
-出厂音色从已安装的 THR Remote 读取。如果它不在默认位置，在 `state/settings.json` 里写 `{"thr_remote_dir": "安装目录"}`。
+- **Windows 10/11：** 主要支持的系统。程序没有签名，第一次打开时 Windows 可能会提示来源未知。
+- **macOS（Apple 芯片）、Linux：** 只保证能编译，没有连过真音箱。Linux 需要 WebKitGTK 4.1。
+
+出厂音色从已安装的 THR Remote 读取。如果它不在默认位置，在 `settings.json` 里写 `{"thr_remote_dir": "安装目录"}`。
+
+设置、日志和你的音色都在用户文件夹的 `.thr30ii` 里。
 
 ## 界面
 
@@ -28,7 +31,14 @@
 
 ## 点歌
 
-直接对 agent 说“我想弹《某首歌》，帮我调一下”。它会先读 [调音指南](tone_guide.md)：找音色库里有没有现成的、查原曲用的器材、换算成 THR 的箱头和旋钮，再一次调好，并把歌名和提示显示在界面上。界面里的“复制点歌单”会生成一句可以粘贴给 agent 的话。
+在“今天想弹什么？”里写歌名，或者“再温暖一点，混响大些”，点“替我调”。AI 会给出一套完整的音色，直接发到音箱，并写上弹奏提示。不满意就继续说，或者点“撤销 AI”。
+
+- 用的是你自己的 [Claude API](https://platform.claude.com) 密钥，费用算在你的账户上。在“AI 设置”里填。
+- 密钥存在系统的凭据管理器里（Linux 是只有本人能读的文件），不会写进日志。
+- 发给 AI 的只有你写的话、上一次的要求和当前音色。
+- 默认模型是 `claude-opus-5-6`，可以换。AI 拒答时会自动换用备用模型。也可以填其他兼容 Claude 接口的服务地址。
+
+用 agent 的话，直接对它说“我想弹《某首歌》，帮我调一下”就行。它会先读[调音指南](tone_guide.md)，还能上网查原曲器材，找音色库里现成的音色。
 
 音色是近似，不是复刻，最后以你的耳朵为准。
 
@@ -37,10 +47,10 @@
 运行下面的命令，会按本机路径打印 Claude Code、Codex CLI、Cursor、Gemini CLI、VS Code 等的配置：
 
 ```powershell
-.venv\Scripts\python.exe mcp_server.py --print-config
+.\thr30ii.exe --print-config
 ```
 
-只支持 HTTP 的 agent，先运行 `mcp_server.py --http`，再连 `http://127.0.0.1:47831/mcp`。HTTP 方式没有口令，只监听本机，不用时请关掉。
+只支持 HTTP 的 agent，先运行 `thr30ii mcp --http`，再连 `http://127.0.0.1:47831/mcp`。HTTP 方式没有口令，只监听本机，不用时请关掉。
 
 界面程序没开时，MCP 服务会自动打开它。
 
@@ -53,37 +63,40 @@
 | `set_tone` | 修改任意部分，没写的保持不变 |
 | `list_presets` / `load_preset` | 查找、加载音色 |
 | `import_presets` | 导入 `.thrl6p` 文件或整个文件夹 |
-| `undo` | 撤销 agent 的上一步 |
+| `undo` | 撤销 AI 或 agent 的上一步 |
 | `save_tone` | 把当前音色存到电脑 |
 
 ## 导入音色文件
 
-支持 THR Remote（THR-II 系列）导出的 `.thrl6p`。在界面点“导入音色文件…”，或把文件路径告诉 agent。文件会先检查再复制到 `我的音色/`，原文件不变，同名音色不会被覆盖。
+支持 THR Remote（THR-II 系列）导出的 `.thrl6p`。在界面点“导入音色”，或把文件路径告诉 agent。文件会先检查再复制到 `.thr30ii/我的音色/`，原文件不变，同名音色不会被覆盖。
 
 ## 保护
 
-- **主音量上限：** agent 调主音量不能超过界面里设的上限，默认 50。手动调不受限制。
+- **主音量上限：** AI 和 agent 调主音量不能超过界面里设的上限，默认 50。手动调不受限制。
 - **用户记忆：** 程序不写音箱的 5 个用户记忆。要存进音箱，请长按音箱上的记忆按钮。
 - **本机接口：** 只监听 127.0.0.1，需要口令，并拒绝来自网页的请求。
 
 ## 已知限制
 
-- 只在一台固件 1.50.0b 的 THR30II Wireless 上试过。
+- 只在一台固件 1.50.0b 的 THR30II Wireless 上试过；目前的 Rust 版还没连过真音箱。
 - 关掉程序再打开，一般几秒内自动重连。如果连不上，先确认手机和平板的蓝牙已关，再重启音箱。
 
-## 测试
+## 开发
 
 不需要音箱：
 
-```powershell
-.venv\Scripts\python.exe test_mcp.py
-.venv\Scripts\python.exe test_sim.py
-.venv\Scripts\python.exe test_sim.py --fw150
-.venv\Scripts\python.exe ui_dev.py   # 用模拟音箱在浏览器里看界面
 ```
+cargo test --no-default-features                # 用模拟音箱测试，不需要窗口和蓝牙的依赖
+cargo run --no-default-features -- web          # 在浏览器里看界面
+cargo run -- --demo                             # 用模拟音箱打开窗口
+```
+
+推送 `v` 开头的标签，GitHub Actions 会编译三个平台并发布。
+
+根目录里的 `.py` 文件和 `thr2/` 是旧的 Python 版，等 Rust 版在真音箱上测完就删。
 
 ## 来源
 
-`thr2/` 的协议代码改自 [0xTHR-II](thr2/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](thr2/LICENSE-amp-workbench.txt)（MIT）。
+协议代码移植自 [0xTHR-II](thr2/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](thr2/LICENSE-amp-workbench.txt)（MIT）。
 
 “一句话调音色”的流程参考了 [ampwright](https://github.com/dogakocak/ampwright)（MIT），指南内容是为 THR30II 重新写的。

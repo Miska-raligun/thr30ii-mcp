@@ -1,0 +1,387 @@
+//! 端到端：第三方 agent（手写 JSON-RPC）-> thr30ii mcp -> 本机接口 -> 模拟音箱；以及内置 AI -> 假的 AI 服务。
+//! 环境变量是全进程共用的，所以每种固件各跑一个子进程。
+
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use thr30ii::app::App;
+use thr30ii::client::Midi;
+use thr30ii::control::{AMPS, CABINETS};
+use thr30ii::sim::{FakeAmp, State};
+use thr30ii::{api, preset, store};
+
+const EXE: &str = env!("CARGO_BIN_EXE_thr30ii");
+
+#[test]
+fn firmware_140() {
+    child("140");
+}
+
+#[test]
+fn firmware_150() {
+    child("150");
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn child(firmware: &str) {
+    let home = std::env::temp_dir().join(format!("thr30ii-test-{firmware}-{}", std::process::id()));
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "everything", "--ignored", "--nocapture"])
+        .env("THR_HOME", home.join("home")).env("THR_REMOTE_DIR", home.join("remote")).env("TEST_FW", firmware)
+        .env("THR_PORT", free_port().to_string()).env("THR_HTTP_PORT", free_port().to_string()).env("THR_AI_TEST_URL", format!("http://127.0.0.1:{}", free_port()))
+        .env("NO_PROXY", "127.0.0.1")
+        .status().unwrap();
+    let _ = std::fs::remove_dir_all(&home);
+    assert!(status.success());
+}
+
+struct Agent {
+    process: Child,
+    out: BufReader<std::process::ChildStdout>,
+    id: u32,
+}
+
+impl Agent {
+    fn send(&mut self, message: Value) {
+        writeln!(self.process.stdin.as_mut().unwrap(), "{message}").unwrap();
+    }
+
+    fn rpc(&mut self, method: &str, params: Value) -> Value {
+        self.id += 1;
+        self.send(json!({"jsonrpc": "2.0", "id": self.id, "method": method, "params": params}));
+        let mut line = String::new();
+        self.out.read_line(&mut line).unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["id"], self.id);
+        reply["result"].clone()
+    }
+
+    fn call(&mut self, name: &str, args: Value) -> (bool, String) {
+        let r = self.rpc("tools/call", json!({"name": name, "arguments": args}));
+        (r["isError"] == true, r["content"][0]["text"].as_str().unwrap().to_string())
+    }
+
+    fn ok(&mut self, name: &str, args: Value) -> Value {
+        let (failed, text) = self.call(name, args.clone());
+        assert!(!failed, "{name} {args}: {text}");
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn fails(&mut self, name: &str, args: Value) -> String {
+        let (failed, text) = self.call(name, args.clone());
+        assert!(failed, "{name} {args} should fail: {text}");
+        text
+    }
+}
+
+fn http(port: u16, head: &str, body: &str) -> (u16, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(s, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    let mut text = String::new();
+    s.read_to_string(&mut text).unwrap();
+    (text[9..12].parse().unwrap(), text)
+}
+
+fn save(preset: &Value, path: &Path) -> String {
+    preset::write(preset, path).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+#[ignore = "由上面两个测试启动"]
+fn everything() {
+    let fw = std::env::var("TEST_FW").unwrap();
+    let amp = FakeAmp::new(fw == "150");
+    let state: Arc<Mutex<State>> = amp.state.clone();
+    let app = Arc::new(App::new(Box::new(move |_| Ok(Box::new(amp.again()) as Box<dyn Midi>))));
+    let port = api::port();
+
+    // 出厂音色：编号要按数字排序
+    let factory = Path::new(&std::env::var("THR_REMOTE_DIR").unwrap()).join("Factory Presets");
+    let effect = |model: &str| json!({"@asset": model, "@enabled": false, "@wetDry": 0.2});
+    let demo = json!({"data": {"tone": {
+        "THRGroupAmp": {"@asset": "THR10X_Brown1", "Drive": 0.53, "Master": 0.69, "Bass": 0.5, "Mid": 0.6, "Treble": 0.4}, "THRGroupCab": {"@asset": "speakerSimulator", "SpkSimType": 3},
+        "THRGroupFX1Compressor": {"@asset": "RedComp", "@enabled": false, "Sustain": 0.4, "Level": 0.5}, "THRGroupFX2Effect": effect("Phaser"),
+        "THRGroupFX3EffectEcho": effect("TapeEcho"), "THRGroupFX4EffectReverb": effect("LargePlate1"),
+        "THRGroupGate": {"@asset": "noiseGate", "@enabled": true, "Thresh": -60, "Decay": 0.2}}}});
+    for name in ["10. Ten", "2. Blues Two", "1. EarlyVH"] {
+        save(&demo, &factory.join(format!("{name}.thrl6p")));
+    }
+    assert_eq!(store::names(), ["1. EarlyVH", "2. Blues Two", "10. Ten"]);
+
+    api::serve(api::bind(port).unwrap(), app.clone(), store::token(true).unwrap());
+    assert!(api::bind(port).is_err(), "第二份程序不应能启动");
+    app.worker.start();
+    let mut process = Command::new(EXE).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let out = BufReader::new(process.stdout.take().unwrap());
+    let mut a = Agent { process, out, id: 0 };
+
+    // 用较旧的协议版本握手，确认老 agent 也能接
+    let init = a.rpc("initialize", json!({"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "other", "version": "1"}}));
+    assert_eq!((&init["protocolVersion"], &init["serverInfo"]["name"]), (&json!("2024-11-05"), &json!("thr30ii")));
+    a.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    assert_eq!(a.rpc("ping", json!({})), json!({}));
+    let tools = a.rpc("tools/list", json!({}));
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 10);
+    let status = a.ok("amp_status", json!({}));
+    assert_eq!(status["max_master"], 50.0);
+    let guide = a.call("tone_guide", json!({})).1;
+    for (_, name) in AMPS { // 指南不能漏掉型号，也不能写错
+        assert!(guide.contains(name) || ["Bass", "Acoustic", "Flat"].contains(&name.split(" / ").next().unwrap()), "{name}");
+    }
+    for row in guide.lines().filter(|l| l.starts_with('|') && l.matches('|').count() == 6 && l.contains(" + ") && l.contains(" / ") && !l.starts_with("| Style")) {
+        let (amp, cab) = row.split('|').nth(2).unwrap().trim().split_once(" + ").unwrap();
+        assert!(AMPS.iter().any(|(_, n)| *n == amp) && CABINETS.contains(&cab), "{row}");
+    }
+    let prompt = a.rpc("prompts/get", json!({"name": "song_tone", "arguments": {"song": "晴天"}}));
+    assert!(prompt["messages"][0]["content"]["text"].as_str().unwrap().contains("晴天"));
+    let first = a.ok("get_tone", json!({}))["tone"].clone();
+    assert_eq!((&first["amp"], &first["master"]), (&json!("Crunch / Classic"), &json!(30.0)));
+
+    state.lock().unwrap().lossy = true;
+    let got = a.ok("set_tone", json!({"amp": "crunch / boutique", "cabinet": "Boutique 2x12", "gain": 42, "master": 90, "middle": 62, "treble": null,
+        "compressor": {"on": true, "sustain": 35}, "modulation": {"type": "chorus", "rate": 20}, "reverb": {"on": true, "type": "hall", "mix": 25, "decay": 40},
+        "gate": {"on": false, "threshold_db": -60}, "title": "晴天 - 前奏", "comment": "用琴颈拾音器"}));
+    let t = got["tone"].clone();
+    assert_eq!(json!([t["amp"], t["cabinet"], t["gain"], t["bass"], t["master"]]), json!(["Crunch / Boutique", "Boutique 2x12", 42.0, 30.0, 50.0]));
+    assert!(got["warnings"][0].as_str().unwrap().contains("limit") && got.get("not_accepted_by_amp").is_none(), "{got}");
+    assert_eq!(t["reverb"], json!({"on": true, "type": "hall", "mix": 25.0, "tone": 50.0, "decay": 40.0, "predelay": 50.0}));
+    assert_eq!(json!([t["modulation"]["type"], t["modulation"]["on"], t["modulation"]["rate"], t["gate"]["on"], t["gate"]["threshold_db"], t["compressor"]["on"]]), json!(["chorus", false, 20.0, false, -60.0, true]));
+    assert_eq!(app.ui("boot", &[])["card"], json!(["晴天 - 前奏", "用琴颈拾音器"]));
+
+    // 只换箱头时，箱体和噪声门要保持不变（音箱自己会重置它们）
+    let kept = a.ok("set_tone", json!({"amp": "Lead / Modern"}))["tone"].clone();
+    let mut want = t.clone();
+    want["amp"] = json!("Lead / Modern");
+    assert_eq!(kept, want);
+    a.ok("undo", json!({}));
+    // 音箱确认了却没生效的改动必须报告
+    state.lock().unwrap().stuck_cabinet = Some(10.0);
+    assert_eq!(a.ok("set_tone", json!({"cabinet": "Bypass"}))["not_accepted_by_amp"], json!(["GuitarProc SpkSimType"]));
+    state.lock().unwrap().stuck_cabinet = None;
+    a.ok("undo", json!({}));
+
+    // 错误参数不能改动音箱
+    let snapshot = || {
+        let s = state.lock().unwrap();
+        (s.values.clone(), s.models.clone())
+    };
+    let before = snapshot();
+    assert!(a.fails("set_tone", json!({"amp": "Marshall", "gain": 10})).contains("Choose one of"));
+    assert!(a.fails("set_tone", json!({"reverb": {"time": 10}, "gain": 10})).contains("no setting \"time\""));
+    for bad in [json!({"gain": 101}), json!({"gain": -1}), json!({"gain": "5"}), json!({"reverb": {"wat": 1}}), json!({"delay": {"type": "echo"}}), json!({"wat": 1}), json!({})] {
+        a.fails("set_tone", bad);
+    }
+    assert_eq!(snapshot(), before);
+
+    assert_eq!(a.ok("list_presets", json!({"query": "blues"}))["presets"], json!(["2. Blues Two"]));
+    let got = a.ok("load_preset", json!({"name": "earlyvh"}));
+    assert_eq!(json!([got["tone"]["amp"], got["tone"]["cabinet"], got["tone"]["master"]]), json!(["Special / Classic", "Vintage 4x12", 50.0]));
+    let got = a.ok("load_preset", json!({"name": "1. EarlyVH", "keep_master": false}));
+    assert!(got["tone"]["master"] == 50.0 && got["warnings"].is_array(), "预设是 69，应被上限挡住");
+    assert!(a.fails("load_preset", json!({"name": "nope"})).contains("No single preset"));
+
+    let saved = a.ok("save_tone", json!({"name": "../测试:音色"}));
+    assert_eq!(Path::new(saved["file"].as_str().unwrap()).parent().unwrap(), store::presets_dir());
+    assert!(a.fails("save_tone", json!({"name": "../测试:音色"})).contains("already exists"));
+    assert!(a.ok("list_presets", json!({"query": "测试"}))["presets"][0].as_str().unwrap().starts_with('★'));
+
+    // 导入外来文件
+    let outside = factory.parent().unwrap().parent().unwrap().join("outside");
+    let mut p = demo.clone();
+    let mut tune = |k: &str, v: Value| {
+        p["data"]["tone"]["THRGroupAmp"][k] = v;
+        p.clone()
+    };
+    tune("@asset", json!("THR30_Blondie"));
+    let file = save(&tune("Drive", json!(0.7589)), &outside.join("过载 演示.thrl6p"));
+    let before = snapshot();
+    assert_eq!(a.ok("import_presets", json!({"path": file}))["imported"], json!(["★ 过载 演示"]));
+    assert_eq!(a.ok("import_presets", json!({"path": format!("\"{file}\"")}))["imported"], json!(["★ 过载 演示"]), "相同内容不应重复");
+    save(&tune("Drive", json!(0.5)), &outside.join("过载 演示.thrl6p"));
+    assert_eq!(a.ok("import_presets", json!({"path": file}))["imported"], json!(["★ 过载 演示 (2)"]), "不同内容不应覆盖");
+    save(&tune("Drive", json!(7)), &outside.join("坏的.thrl6p"));
+    tune("Drive", json!(0.5));
+    save(&tune("@asset", json!("Marshall")), &outside.join("未知.thrl6p"));
+    std::fs::write(outside.join("乱.thrl6p"), "[1]").unwrap();
+    let mixed = a.ok("import_presets", json!({"path": outside.display().to_string()}));
+    assert!(mixed["imported"] == json!(["★ 过载 演示 (2)"]) && mixed["failed"].as_object().unwrap().len() == 3, "{mixed}");
+    assert!(a.fails("import_presets", json!({"path": outside.join("无.thrl6p").display().to_string()})).contains("not found"));
+    assert_eq!(snapshot(), before, "导入不应改变声音");
+    let got = a.ok("load_preset", json!({"name": "过载 演示"}));
+    assert_eq!(json!([got["tone"]["amp"], got["tone"]["gain"], got["tone"]["master"]]), json!(["Lead / Boutique", 75.9, 50.0]));
+    if let Ok(real) = std::env::var("TEST_PRESET") { // 用真实下载的文件核对一遍
+        let name = a.ok("import_presets", json!({"path": real}))["imported"][0].clone();
+        let mut want = thr30ii::control::describe(&preset::read(Path::new(&real)).unwrap());
+        want["master"] = json!(50.0);
+        assert_eq!(a.ok("load_preset", json!({"name": name}))["tone"], want);
+        a.ok("undo", json!({}));
+        println!("real preset ok: {name}");
+    }
+
+    state.lock().unwrap().lossy = false; // 丢包重试上面已经测够了
+    built_in_ai(&app, &state);
+    a.ok("undo", json!({}));
+    a.ok("undo", json!({}));
+
+    let mut back = Value::Null;
+    for _ in 0..4 {
+        back = a.ok("undo", json!({}))["tone"].clone();
+    }
+    assert_eq!(back, first);
+    assert!(a.fails("undo", json!({})).contains("Nothing to undo"));
+    assert!(state.lock().unwrap().log.iter().all(|c| ![(1, 13), (1, 14), (0, 14)].contains(c)), "不应写入用户记忆或系统设置");
+
+    // 界面的操作
+    let ui = |method: &str, args: Value| app.ui(method, args.as_array().unwrap());
+    let cursor = std::cell::Cell::new(ui("boot", json!([]))["cursor"].clone());
+    let settle = |want: &str| {
+        for _ in 0..200 {
+            let got = ui("poll", json!([cursor.take()]));
+            cursor.set(got[0].clone());
+            for e in got[1].as_array().unwrap() {
+                assert_ne!(e[0], "error", "{e}");
+                if e[0] == want {
+                    return e.clone();
+                }
+            }
+        }
+        panic!("no {want} event")
+    };
+    assert_eq!(ui("load", json!(["1. EarlyVH", true])), json!({}));
+    assert_eq!(settle("loaded"), json!(["loaded", "1. EarlyVH", []]));
+    assert_eq!(state.lock().unwrap().values[&("Amp".into(), "Master".into())], 0.3f32 as f64);
+    assert_eq!(ui("model", json!(["Amp", "THR10_Flat"])), json!({}));
+    settle("state");
+    assert_eq!(a.ok("get_tone", json!({}))["tone"]["cabinet"], "Vintage 4x12");
+    ui("set_param", json!(["Amp", "Drive", 0.75]));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(state.lock().unwrap().values[&("Amp".into(), "Drive".into())], 0.75);
+    ui("restore", json!([]));
+    settle("loaded");
+    assert_eq!(a.ok("get_tone", json!({}))["tone"], first);
+    assert_eq!(ui("save", json!(["测试", false])), json!({}));
+    assert!(settle("saved")[2].as_array().unwrap().contains(&json!("★ 测试")));
+    assert_eq!(ui("save", json!(["测试", false])), json!({"exists": "测试"}));
+    ui("set_limit", json!([70]));
+    assert_eq!(a.ok("amp_status", json!({}))["max_master"], 70.0);
+    assert_eq!(store::max_master(), 70.0);
+
+    // 本机接口拒绝没有口令的请求和来自网页的请求
+    let (token, status) = (store::token(false).unwrap(), r#"{"method":"status"}"#);
+    let good = format!("POST /api HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-THR-Token: {token}\r\n");
+    assert_eq!(http(port, &good, status).0, 200);
+    for bad in [format!("POST /api HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n"), format!("{good}Origin: http://evil.example\r\n"), good.replace(&token, "x"),
+                format!("POST /api HTTP/1.0\r\nHost: evil.example\r\nX-THR-Token: {token}\r\n")] {
+        assert_eq!(http(port, &bad, status).0, 403);
+    }
+    assert_eq!(http(port, &good, "{").0, 400);
+
+    // MCP 走 HTTP
+    let mcp_port = thr30ii::mcp::http_port();
+    let mut web = Command::new(EXE).args(["mcp", "--http"]).spawn().unwrap();
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", mcp_port)).is_ok() {
+            break;
+        }
+    }
+    let head = format!("POST /mcp HTTP/1.0\r\nHost: 127.0.0.1:{mcp_port}\r\nContent-Type: application/json\r\n");
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"amp_status","arguments":{}}}"#;
+    let (code, text) = http(mcp_port, &head, call);
+    assert!(code == 200 && text.contains("connected"), "{text}");
+    assert_eq!(http(mcp_port, &format!("{head}Origin: http://evil.example\r\n"), call).0, 403);
+    assert_eq!(http(mcp_port, &head, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).0, 202);
+    web.kill().unwrap();
+    let _ = web.wait();
+    drop(a.process.stdin.take());
+    assert!(a.process.wait().unwrap().success(), "agent 关掉后，MCP 进程应自己退出");
+    app.worker.stop();
+}
+
+/// 假的 AI 服务：记下请求，按顺序给出准备好的回答。
+fn fake_ai(port: u16, answers: Vec<(u16, Value)>) -> std::thread::JoinHandle<Vec<(String, Value)>> {
+    let server = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    std::thread::spawn(move || {
+        answers.into_iter().map(|(code, answer)| {
+            let mut s = BufReader::new(server.accept().unwrap().0);
+            let (mut head, mut length) = (String::new(), 0);
+            loop {
+                let mut line = String::new();
+                s.read_line(&mut line).unwrap();
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                head += &line;
+            }
+            let mut body = vec![0; length];
+            s.read_exact(&mut body).unwrap();
+            let text = answer.to_string();
+            write!(s.get_mut(), "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{text}", text.len()).unwrap();
+            (head, serde_json::from_slice(&body).unwrap())
+        }).collect()
+    })
+}
+
+fn built_in_ai(app: &App, state: &Mutex<State>) {
+    let ui = |method: &str, args: Value| app.ui(method, args.as_array().unwrap());
+    let url = std::env::var("THR_AI_TEST_URL").unwrap();
+    let port: u16 = url.rsplit(':').next().unwrap().parse().unwrap();
+    let error = |v: Value| v["error"].as_str().unwrap_or_else(|| panic!("no error in {v}")).to_string();
+    assert!(error(ui("ai", json!(["晴天"]))).contains("密钥"));
+    assert!(error(ui("ai_save", json!(["k", "", "http://evil.example"]))).contains("https"));
+    let config = ui("ai_save", json!(["sk-test-secret", "", ""]));
+    assert_eq!(config, json!({"has_key": true, "model": "claude-opus-5-6", "base_url": ""}));
+    assert!(!ui("boot", json!([])).to_string().contains("sk-test-secret"), "密钥不能回到界面");
+    assert!(error(ui("ai_save", json!(["", "m", "https://other.example"]))).contains("重新填写"));
+
+    let tone = json!({"title": "晴天 - 间奏", "comment": "用琴颈拾音器。", "amp": "Lead / Boutique", "cabinet": "British 2x12", "gain": 68, "master": 95, "bass": 48, "middle": 62, "treble": 58,
+        "compressor": {"on": false, "sustain": 20, "level": 50},
+        "modulation": {"on": false, "type": "tremolo", "mix": 1, "rate": 2, "speed": 33, "depth": 4, "feedback": 5, "predelay": 6},
+        "delay": {"on": true, "type": "tape", "mix": 18, "time": 38, "feedback": 30, "bass": 50, "treble": 50},
+        "reverb": {"on": true, "type": "hall", "mix": 15, "time": 9, "tone": 50, "decay": 45, "predelay": 10}, "gate": {"on": true, "threshold_db": -200, "release": 30}});
+    let message = |text: String, stop: &str| json!({"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "content": [{"type": "text", "text": text}],
+        "stop_reason": stop, "stop_sequence": null, "usage": {"input_tokens": 1, "output_tokens": 1}});
+    let denied = json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}});
+    let service = fake_ai(port, vec![(200, message(tone.to_string(), "end_turn")), (401, denied), (200, message(String::new(), "refusal"))]);
+    let done = ui("ai", json!(["周杰伦 晴天"]));
+    assert!(done.get("error").is_none(), "{done}");
+    let card = ui("boot", json!([]))["card"].clone();
+    assert_eq!(card, json!(["晴天 - 间奏", "用琴颈拾音器。"]));
+    {
+        let s = state.lock().unwrap();
+        let v = |u: &str, p: &str| (s.values[&(u.to_string(), p.to_string())] * 100.0).round();
+        assert_eq!((s.models["Amp"].as_str(), s.models["FX2"].as_str(), v("Amp", "Drive"), v("FX4", "Decay"), v("GuitarProc", "Thresh")), ("THR30_Blondie", "BiasTremolo", 68.0, 45.0, -9600.0));
+        assert_eq!(v("Amp", "Master"), 50.0, "AI 也不能超过主音量上限");
+    }
+    let after = state.lock().unwrap().values.clone();
+    assert!(error(ui("ai", json!(["温暖一点"]))).contains("密钥不对"));
+    assert!(error(ui("ai", json!(["温暖一点"]))).contains("换个说法"));
+    assert_eq!(state.lock().unwrap().values, after, "AI 出错时不应改动音箱");
+    let seen = service.join().unwrap();
+    let (head, body) = &seen[0];
+    let head = head.to_lowercase();
+    assert!(head.starts_with("post /v1/messages") && head.contains("bearer sk-test-secret") && head.contains("server-side-fallback-2026-07-01"), "{head}");
+    assert_eq!(json!([body["model"], body["fallbacks"], body["output_config"]["format"]["type"]]), json!(["claude-opus-5-6", "default", "json_schema"]));
+    assert!(body["messages"].to_string().contains("晴天") && body.to_string().contains("tone guide"));
+    assert!(seen[1].1["messages"].to_string().contains("周杰伦 晴天"), "要带上上一次的要求");
+
+    // 兼容 Claude 接口的其他服务：不用指定输出格式，回答外面包着别的字也能认
+    let service = fake_ai(port, vec![(200, message(format!("好的：\n```json\n{tone}\n```"), "end_turn"))]);
+    ui("ai_save", json!(["other-key", "some-model", url]));
+    let done = ui("ai", json!(["再来一次"]));
+    assert!(done.get("error").is_none(), "{done}");
+    let (head, body) = &service.join().unwrap()[0];
+    assert!(head.to_lowercase().contains("x-api-key: other-key") && !head.contains("anthropic-beta") && body["model"] == "some-model" && body.get("output_config").is_none(), "{head}");
+    assert_eq!(ui("ai_forget", json!([]))["has_key"], false);
+}

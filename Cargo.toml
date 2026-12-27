@@ -1,0 +1,39 @@
+[package]
+name = "thr30ii"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.94.1"
+description = "Yamaha THR30II Wireless Bluetooth tone controller with built-in AI and an MCP server"
+license = "MIT"
+publish = false
+
+[features]
+default = ["desktop"]
+# 窗口和蓝牙。关掉后只剩模拟音箱、网页预览、接口和 MCP，用于测试。
+desktop = ["dep:tao", "dep:wry", "dep:rfd", "dep:btleplug", "dep:futures-util"]
+
+[dependencies]
+getrandom = "0.4.4"
+rfd = { version = "0.18.0", optional = true }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tao = { version = "0.38.0", optional = true }
+tiny_http = "0.12.0"
+tokio = { version = "1.55.0", features = ["rt", "time"] }
+wry = { version = "0.58.2", optional = true, features = ["linux-body"] }
+
+[target."cfg(windows)".dependencies]
+anthropic = { version = "0.5.0", default-features = false, features = ["native-tls"] }
+windows = { version = "0.62", features = ["Devices_Bluetooth", "Devices_Bluetooth_Advertisement", "Devices_Bluetooth_GenericAttributeProfile", "Devices_Enumeration", "Foundation_Collections", "Storage_Streams", "Win32_System_Console"] }
+windows-future = "0.3"
+
+[target."cfg(not(windows))".dependencies]
+anthropic = { version = "0.5.0", default-features = false, features = ["rustls"] }
+btleplug = { version = "0.13.7", optional = true }
+futures-util = { version = "0.3.34", optional = true }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
+
+[profile.release]
+lto = "thin"
+strip = true

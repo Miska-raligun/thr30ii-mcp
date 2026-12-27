@@ -33,10 +33,9 @@
       <div class="bubble" id="bubble" aria-live="polite"></div>
       <div class="ticket" id="ticket"><small>正在演出</small><strong></strong><p></p></div>
       <form class="request" id="request">
-        <label for="song">今天想弹哪首？</label>
-        <input id="song" maxlength="80" placeholder="歌名，最好带上歌手" autocomplete="off">
-        <button>复制点歌单</button>
-        <p>粘贴给接了 thr30ii 的 agent，它会替你调。</p>
+        <header><label for="song">今天想弹什么？</label><button type="button" id="aiSetup">AI 设置</button></header>
+        <textarea id="song" maxlength="500" rows="2" placeholder="歌名加歌手，或者“再温暖一点，混响大些”"></textarea>
+        <button class="go" id="aiGo">替我调</button>
       </form>
     </aside>
     <div class="flames" aria-hidden="true"></div>
@@ -48,15 +47,23 @@
   <input id="search" type="search" placeholder="搜音色" aria-label="搜音色">
   <ul id="presets"></ul>
   <label class="opt"><input type="checkbox" id="keep" checked> 换音色时保持主音量</label>
-  <label class="opt">agent 主音量上限 <select id="limit"></select></label>
+  <label class="opt">AI 主音量上限 <select id="limit"></select></label>
   <div class="actions">
     <button id="import">导入音色</button><button id="save">存当前音色</button>
-    <button id="undo">撤销 agent</button><button id="restore">回到开场</button>
+    <button id="undo">撤销 AI</button><button id="restore">回到开场</button>
   </div>
 </nav>
 <div class="toast" id="toast" role="status"></div>
 <dialog id="dialog"><form method="dialog"><h3></h3><p></p><input maxlength="60" autocomplete="off">
   <div><button value="no" formnovalidate>算了</button><button value="yes" class="go">好</button></div></form></dialog>
+<dialog id="aiDialog"><form method="dialog" autocomplete="off"><h3>AI 设置</h3>
+  <p>用你自己的 Claude API 密钥，费用算在你的账户上。点“替我调”时，会把你写的话和当前音色发给 AI。</p>
+  <label>API 密钥 <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
+  <label>模型 <input id="aiModel" list="aiModels" spellcheck="false"></label>
+  <datalist id="aiModels"><option value="claude-opus-5-6"><option value="claude-sonnet-5-6"><option value="claude-haiku-5-5"></datalist>
+  <label>接口地址 <input id="aiUrl" placeholder="不填就用 Claude 官方" spellcheck="false"></label>
+  <p class="fine">密钥只存在这台电脑上。接口地址只有用兼容 Claude 接口的其他服务时才要填。</p>
+  <div><button type="button" id="aiForget">删掉密钥</button><button value="no" formnovalidate>算了</button><button value="yes" class="go">保存</button></div></form></dialog>
 <script src="app.js"></script>
 </body>
 </html>
