@@ -214,19 +214,31 @@ $('#restore').onclick = () => run('restore')
 $('#search').oninput = drawList
 // ---- 内置 AI ----
 let ai = {}
+const SERVICE = {
+  anthropic: { url: '不填就用 Claude 官方', model: '例如 claude-opus-5-6', models: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], urls: [], hint: '其他服务只要兼容 Anthropic 接口，填上它的地址就能用。' },
+  openai: { url: '不填就用 OpenAI 官方', model: '按服务商文档填', models: [], hint: 'DeepSeek、通义、Kimi、OpenRouter 等都用这一种，点地址框可以选。本机的 Ollama 不用填密钥。',
+    urls: [['https://api.openai.com/v1', 'OpenAI'], ['https://api.deepseek.com', 'DeepSeek'], ['https://dashscope.aliyuncs.com/compatible-mode/v1', '通义千问'], ['https://api.moonshot.cn/v1', 'Kimi'], ['https://open.bigmodel.cn/api/paas/v4', '智谱'], ['https://api.siliconflow.cn/v1', '硅基流动'], ['https://openrouter.ai/api/v1', 'OpenRouter'], ['http://localhost:11434/v1', '本机 Ollama']] },
+}
+function describeService() {
+  const s = SERVICE[$('#aiApi').value], same = $('#aiApi').value === ai.api && $('#aiUrl').value.trim() === ai.base_url
+  $('#aiUrl').placeholder = s.url; $('#aiModel').placeholder = s.model; $('#aiHint').classList.remove('bad'); $('#aiHint').textContent = s.hint + '密钥只存在这台电脑上，每个服务分开存。'
+  $('#aiUrls').replaceChildren(...s.urls.map(([value, label]) => el('option', { value, label }))); $('#aiModels').replaceChildren(...s.models.map(value => el('option', { value })))
+  $('#aiKey').placeholder = same && ai.has_key ? '已经存好了，要换才填' : '以前存过就不用再填'; $('#aiForget').hidden = !(same && ai.has_key)
+}
 function setupAI() {
-  const d = $('#aiDialog'); $('#aiKey').value = ''; $('#aiKey').placeholder = ai.has_key ? '已经存好了，要换才填' : '在 platform.claude.com 创建'
-  $('#aiModel').value = ai.model; $('#aiUrl').value = ai.base_url; $('#aiForget').hidden = !ai.has_key; d.returnValue = 'no'; d.showModal()
+  const d = $('#aiDialog'); $('#aiKey').value = ''; $('#aiApi').value = ai.api; $('#aiModel').value = ai.model; $('#aiUrl').value = ai.base_url
+  describeService(); d.returnValue = 'no'; d.showModal()
   return new Promise(done => {
     d.onclose = async () => {
-      const key = $('#aiKey').value; $('#aiKey').value = ''
-      if (d.returnValue !== 'yes') return done(false)
-      const r = await run('ai_save', key, $('#aiModel').value, $('#aiUrl').value)
-      if (r) { ai = r; toast(ai.has_key ? 'AI 设置存好了' : '存好了，不过还没填密钥') }
-      done(!!r && ai.has_key)
+      if (d.returnValue !== 'yes') { $('#aiKey').value = ''; return done(false) }
+      const r = await api('ai_save', $('#aiKey').value, $('#aiModel').value, $('#aiUrl').value, $('#aiApi').value).catch(() => ({ error: '程序没有回应，重开试试' }))
+      if (r.error) { d.returnValue = 'no'; d.showModal(); $('#aiHint').textContent = r.error; return $('#aiHint').classList.add('bad') } // 没存上，留着让人改
+      $('#aiKey').value = ''; ai = r; toast(ai.ready ? 'AI 设置存好了' : '存好了，不过还没填密钥'); done(ai.ready)
     }
   })
 }
+$('#aiApi').onchange = () => { const same = $('#aiApi').value === ai.api; $('#aiUrl').value = same ? ai.base_url : ''; $('#aiModel').value = same ? ai.model : ''; describeService() }
+$('#aiUrl').oninput = describeService
 $('#aiSetup').onclick = setupAI
 $('#aiForget').onclick = async () => { const r = await run('ai_forget'); if (r) { ai = r; $('#aiDialog').close('no'); toast('密钥删掉了') } }
 $('#aiDialog form').onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('#aiDialog').close('yes') } }
@@ -236,7 +248,7 @@ $('#request').onsubmit = async e => {
   if (go.disabled) return
   if (!wish) { $('#song').focus(); return toast('先写首歌，或者说说想要什么声音') }
   if (mood.state !== 'ok') return toast('先连上音箱再点歌')
-  if (!ai.has_key && !await setupAI()) return
+  if (!ai.ready && !await setupAI()) return
   go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
   let n = 0; const timer = setInterval(() => { go.textContent = `正在琢磨… ${++n} 秒`; if (n % 8 === 0) say(LINES.think, true) }, 1000); go.textContent = '正在琢磨…'
   const r = await run('ai', wish)

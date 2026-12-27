@@ -192,7 +192,7 @@ impl App {
                 self.thinking.store(false, SeqCst);
                 result
             }
-            "ai_save" => ai::configure(text(arg(0)), text(arg(1)), text(arg(2))),
+            "ai_save" => ai::configure(text(arg(0)), text(arg(1)), text(arg(2)), text(arg(3))),
             "ai_forget" => ai::forget_key(),
             _ => invalid(format!("Unknown method {method:?}.")),
         }

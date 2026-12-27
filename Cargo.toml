@@ -14,6 +14,8 @@ desktop = ["dep:tao", "dep:wry", "dep:rfd", "dep:btleplug", "dep:futures-util"]
 
 [dependencies]
 getrandom = "0.4.4"
+# 系统代理要显式打开，SDK 里的请求也跟着用
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "system-proxy"] }
 rfd = { version = "0.18.0", optional = true }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tao = { version = "0.38.0", optional = true }

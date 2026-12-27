@@ -231,8 +231,9 @@ fn everything() {
 
     state.lock().unwrap().lossy = false; // 丢包重试上面已经测够了
     built_in_ai(&app, &state);
-    a.ok("undo", json!({}));
-    a.ok("undo", json!({}));
+    for _ in 0..3 { // AI 成功调了三次
+        a.ok("undo", json!({}));
+    }
 
     let mut back = Value::Null;
     for _ in 0..4 {
@@ -344,9 +345,13 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     assert!(error(ui("ai", json!(["晴天"]))).contains("密钥"));
     assert!(error(ui("ai_save", json!(["k", "", "http://evil.example"]))).contains("https"));
     let config = ui("ai_save", json!(["sk-test-secret", "", ""]));
-    assert_eq!(config, json!({"has_key": true, "model": "claude-opus-5-6", "base_url": ""}));
+    assert_eq!(config, json!({"api": "anthropic", "base_url": "", "model": "claude-opus-5-6", "has_key": true, "ready": true}));
     assert!(!ui("boot", json!([])).to_string().contains("sk-test-secret"), "密钥不能回到界面");
-    assert!(error(ui("ai_save", json!(["", "m", "https://other.example"]))).contains("重新填写"));
+    assert!(error(ui("ai_save", json!(["k", "", "", "openai"]))).contains("模型名"));
+    let other = ui("ai_save", json!(["", "m", "https://other.example", "openai"]));
+    assert_eq!((&other["has_key"], &other["ready"]), (&json!(false), &json!(false)), "密钥不能带到别的服务");
+    assert!(error(ui("ai", json!(["晴天"]))).contains("密钥"));
+    assert_eq!(ui("ai_save", json!(["", "", "", "anthropic"])), config, "换回来还记得原来的密钥");
 
     let tone = json!({"title": "晴天 - 间奏", "comment": "用琴颈拾音器。", "amp": "Lead / Boutique", "cabinet": "British 2x12", "gain": 68, "master": 95, "bass": 48, "middle": 62, "treble": 58,
         "compressor": {"on": false, "sustain": 20, "level": 50},
@@ -387,4 +392,30 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     let (head, body) = &service.join().unwrap()[0];
     assert!(head.to_lowercase().contains("x-api-key: other-key") && !head.contains("anthropic-beta") && body["model"] == "some-model" && body.get("output_config").is_none(), "{head}");
     assert_eq!(ui("ai_forget", json!([]))["has_key"], false);
+
+    // OpenAI 接口：本机服务不用密钥；不认 response_format 就去掉再问；回答前面可以有思考过程
+    let reply = |text: String, finish: &str| json!({"id": "c", "object": "chat.completion", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": finish}]});
+    let config = ui("ai_save", json!(["", "local-model", format!("{url}/v1/chat/completions"), "openai"]));
+    assert_eq!(config, json!({"api": "openai", "base_url": format!("{url}/v1"), "model": "local-model", "has_key": false, "ready": true}));
+    let mut tone = tone;
+    tone["gain"] = json!(22);
+    let service = fake_ai(port, vec![(400, json!({"error": {"message": "response_format is not supported"}})), (200, reply(format!("<think>{{先想想}}</think>{tone}"), "stop"))]);
+    let done = ui("ai", json!(["轻一点"]));
+    assert!(done.get("error").is_none(), "{done}");
+    assert_eq!((state.lock().unwrap().values[&("Amp".to_string(), "Drive".to_string())] * 100.0).round(), 22.0);
+    let seen = service.join().unwrap();
+    assert!(seen[0].0.to_lowercase().starts_with("post /v1/chat/completions"), "{}", seen[0].0);
+    assert_eq!(json!([seen[0].1["model"], seen[0].1["response_format"]["type"], seen[1].1.get("response_format")]), json!(["local-model", "json_object", null]));
+    assert!(seen[1].1["messages"][0].to_string().contains("tone guide") && seen[1].1["messages"][1].to_string().contains("轻一点"));
+
+    ui("ai_save", json!(["sk-openai", "m", format!("{url}/v1"), "openai"]));
+    let after = state.lock().unwrap().values.clone();
+    let service = fake_ai(port, vec![(401, json!({"error": {"message": "bad key"}})), (429, json!({"error": {"message": "You exceeded your current quota"}})),
+        (200, reply("{".into(), "length")), (200, reply("你好".into(), "stop")), (200, json!({"hello": 1}))]);
+    for expected in ["密钥不对", "额度", "没答完整", "看不懂", "不是 OpenAI 格式"] {
+        let text = error(ui("ai", json!(["晴天"])));
+        assert!(text.contains(expected), "{text}");
+    }
+    assert_eq!(state.lock().unwrap().values, after, "AI 出错时不应改动音箱");
+    assert!(service.join().unwrap()[0].0.to_lowercase().contains("authorization: bearer sk-openai"));
 }

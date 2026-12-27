@@ -126,4 +126,4 @@ dialog h3 { font-size: 19px; } dialog p { margin: 6px 0; white-space: pre-wrap; 
 }
 
 #aiDialog label { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700; }
-#aiDialog .fine { font-size: 12px; } #aiForget { margin-right: auto; }
+#aiDialog select { width: 100%; } #aiDialog .fine { font-size: 12px; } #aiHint.bad { color: #b3261e; font-size: 14px; font-weight: 700; } #aiForget { margin-right: auto; }
