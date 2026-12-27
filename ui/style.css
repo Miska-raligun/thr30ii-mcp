@@ -56,7 +56,9 @@ button, select, label { cursor: pointer; }
   background: conic-gradient(from 225deg, var(--knob, var(--sun)) calc(var(--v) * 270deg), rgb(127 110 100 / .45) 0 270deg, transparent 0); }
 .knob .dial::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; border: 2px solid var(--ink); background: var(--cap, var(--cream)); }
 .knob .dial::after { content: ""; position: absolute; left: 50%; top: 6px; width: 5px; height: 17px; margin-left: -2.5px; border-radius: 3px; background: var(--ink); transform-origin: 50% 18px; transform: rotate(calc(-135deg + var(--v) * 270deg)); }
-.knob b { display: block; font: 900 14px/1.1 "Arial Black", Impact, sans-serif; } .knob span { font-size: 12px; opacity: .85; white-space: nowrap; }
+.knob b { display: block; font: 900 14px/1.1 "Arial Black", Impact, sans-serif; } .knob b { cursor: text; border-radius: 5px; } .knob b:hover { background: rgb(255 255 255 / .22); }
+.knob input { width: 58px; max-width: 100%; height: 18px; padding: 0; margin: 0; border: 0; outline: 2px solid var(--teal); border-radius: 4px; background: #fff; color: var(--ink); font: 700 13px/1 system-ui, sans-serif; text-align: center; user-select: text; }
+.knob span { font-size: 12px; opacity: .85; white-space: nowrap; }
 .knob.grab .dial { transform: scale(1.1); }
 
 .cab { position: relative; width: 94%; height: clamp(132px, 25vh, 230px); border: var(--line); border-top: 0; border-radius: 4px 4px 14px 14px; background: var(--tolex); padding: 11px 13px; box-shadow: inset 0 -8px #d9bd84; }

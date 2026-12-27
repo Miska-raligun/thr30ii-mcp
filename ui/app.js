@@ -50,20 +50,35 @@ const LINES = {
 
 // ---- 旋钮 ----
 const knobs = new Map() // "Amp.Drive" -> 控件
-function knob(unit, param, label, lo = 0, hi = 1, format = v => Math.round(v * 100)) {
-  const value = el('b'), node = el('div', { className: 'knob', tabIndex: 0, title: `${label}：上下拖动或滚轮，按住 Shift 微调` }, el('div', { className: 'dial' }), value, el('span', { textContent: label }))
+function knob(unit, param, label, lo = 0, hi = 1, format = v => Math.round(v * 1000) / 10) {
+  const value = el('b'), node = el('div', { className: 'knob', tabIndex: 0, title: `${label}：上下拖动或滚轮，按住 Shift 微调；点数字可以直接输入` }, el('div', { className: 'dial' }), value, el('span', { textContent: label }))
   node.setAttribute('role', 'slider'); node.setAttribute('aria-label', label); node.setAttribute('aria-valuemin', format(lo)); node.setAttribute('aria-valuemax', format(hi))
-  let x = 0, start = null
+  let x = 0, start = null, input = null
+  const low = format(lo), span = format(hi) - low, whole = (f, fine) => fine ? f : Math.round(f * span) / span // 平时按整数走，微调才有小数
   const self = {
     node, held: 0, get value() { return lo + x * (hi - lo) },
-    show(v) { x = Math.min(1, Math.max(0, (v - lo) / (hi - lo))) || 0; node.style.setProperty('--v', x); value.textContent = format(self.value); node.setAttribute('aria-valuenow', format(self.value)) },
+    show(v) { x = Math.min(1, Math.max(0, (v - lo) / (hi - lo))) || 0; node.style.setProperty('--v', x); if (!input) value.textContent = format(self.value); node.setAttribute('aria-valuenow', format(self.value)) },
     set(fraction) { self.held = Date.now(); self.show(lo + Math.min(1, Math.max(0, fraction)) * (hi - lo)); queueParam(unit, param, self.value); feel() },
   }
-  node.onpointerdown = e => { if (e.button) return; node.setPointerCapture(e.pointerId); start = { y: e.clientY, x }; node.classList.add('grab') }
-  node.onpointermove = e => { if (!start) return; const d = (start.y - e.clientY) / (e.shiftKey ? 640 : 170); start = { y: e.clientY, x: Math.min(1, Math.max(0, start.x + d)) }; self.set(start.x) }
+  const edit = () => {
+    if (input) return
+    input = el('input', { value: format(self.value), inputMode: 'decimal', maxLength: 6 }); input.setAttribute('aria-label', label + '的数值')
+    const close = save => {
+      if (!input) return
+      const text = input.value.normalize('NFKC').replace(/[%\s]|dB/gi, '').replace(/^[−–—]/, '-'), n = Number(text), changed = n !== format(self.value); input = null
+      if (save && text && Number.isFinite(n)) { if (changed) self.set((n - low) / span); if (n < low || n > low + span) toast(`${label}只能是 ${low} 到 ${low + span}`) } else if (save && text) toast('这里只能填数字')
+      self.show(self.value)
+    }
+    input.onblur = () => close(true)
+    input.onkeydown = e => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter' || e.key === 'Escape') { close(e.key === 'Enter'); node.focus() } }
+    value.replaceChildren(input); input.focus(); input.select()
+  }
+  value.onclick = edit
+  node.onpointerdown = e => { if (e.button || value.contains(e.target)) return; node.setPointerCapture(e.pointerId); start = { y: e.clientY, x }; node.classList.add('grab') }
+  node.onpointermove = e => { if (!start) return; const d = (start.y - e.clientY) / (e.shiftKey ? 640 : 170); start = { y: e.clientY, x: Math.min(1, Math.max(0, start.x + d)) }; self.set(whole(start.x, e.shiftKey)) }
   node.onpointerup = node.onpointercancel = () => { start = null; node.classList.remove('grab') }
-  node.addEventListener('wheel', e => { e.preventDefault(); self.set(x - Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? .01 : .03)) }, { passive: false })
-  node.onkeydown = e => { const step = { ArrowUp: .01, ArrowRight: .01, ArrowDown: -.01, ArrowLeft: -.01, PageUp: .1, PageDown: -.1 }[e.key]; if (step) { e.preventDefault(); self.set(x + step) } }
+  node.addEventListener('wheel', e => { e.preventDefault(); if (!input) self.set(whole(x - Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? .01 : .03))) }, { passive: false })
+  node.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); return edit() } const step = { ArrowUp: .01, ArrowRight: .01, ArrowDown: -.01, ArrowLeft: -.01, PageUp: .1, PageDown: -.1 }[e.key]; if (step) { e.preventDefault(); self.set(whole(x + step)) } }
   self.show(lo); knobs.set(`${unit}.${param}`, self)
   return node
 }

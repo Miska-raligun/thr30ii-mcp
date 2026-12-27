@@ -8,7 +8,7 @@ use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 use windows::Devices::Bluetooth::Advertisement::*;
 use windows::Devices::Bluetooth::GenericAttributeProfile::*;
-use windows::Devices::Bluetooth::{BluetoothAddressType, BluetoothLEDevice};
+use windows::Devices::Bluetooth::BluetoothLEDevice;
 use windows::Devices::Enumeration::*;
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::{DataReader, DataWriter};
@@ -56,43 +56,34 @@ impl Limit<'_> {
     }
 }
 
-/// 找到音箱并连上。先按配对记录直连，不行再扫描。
+/// 清掉旧配对，等听到音箱的广播再连上，然后重新配对。
+/// 顺序不能变。音箱重启后不认旧密钥；而在它等待连接时去删配对，或没听到广播就硬连，
+/// 都可能让它停止广播，要重启音箱才能恢复。
 pub fn open(stop: &AtomicBool) -> Result<Box<dyn Midi>> {
-    let paired = paired_amp(stop).unwrap_or_else(|e| {
-        crate::log!("can't list paired devices: {e}");
-        None
-    });
-    if let Some((address, _)) = &paired {
-        crate::log!("connecting to the paired amp");
-        match Ble::open(*address, true, &Limit::new(8, stop)) {
-            Ok(ble) => return Ok(Box::new(ble)),
-            Err(e) => crate::log!("paired connect failed: {e}"),
+    match paired_amp(stop) {
+        Ok(Some(info)) => {
+            // 只删它自己的控制配对，不碰放音乐的那个
+            let result = Limit::new(10, stop).wait(info.Pairing()?.UnpairAsync());
+            crate::log!("removed the old pairing: {:?}", result.and_then(|r| Ok(r.Status()?)));
+            pause(1000, stop);
         }
-        pause(1500, stop);
+        Ok(None) => {}
+        Err(e) => crate::log!("can't list paired devices: {e}"),
     }
-    let Some(address) = scan(&Limit::new(12, stop))? else { return link(NOT_FOUND) };
-    crate::log!("found the amp");
-    if let Some((_, info)) = paired {
-        // 音箱在，却用旧配对连不上：密钥已失效，清掉后重新配对。只删它自己的控制配对，不碰放音乐的那个
-        let result = Limit::new(10, stop).wait(info.Pairing()?.UnpairAsync());
-        crate::log!("removed the stale pairing: {:?}", result.and_then(|r| Ok(r.Status()?)));
-    }
-    // 音箱只在一小段时间内广播，搜到后要立刻连续尝试，不能等下一轮扫描
-    let mut last = Error::Link("已取消".into());
+    let mut last = Error::Link(NOT_FOUND.into());
     for attempt in 1..=4 {
-        if stop.load(SeqCst) {
-            break;
-        }
-        match Ble::open(address, false, &Limit::new(17, stop)) {
+        let Some(address) = scan(&Limit::new(if attempt == 1 { 20 } else { 8 }, stop))? else { break };
+        crate::log!("found the amp");
+        match Ble::open(address, &Limit::new(40, stop)) {
             Ok(ble) => return Ok(Box::new(ble)),
             Err(e) => {
                 crate::log!("attempt {attempt} failed: {e}");
-                last = e;
+                last = Error::Link(format!("找到了音箱但连接中断，正在重试。（{e}）"));
             }
         }
         pause(500, stop);
     }
-    Err(Error::Link(format!("找到了音箱但连接中断，正在重试。（{last}）")))
+    Err(last)
 }
 
 fn pause(millis: u64, stop: &AtomicBool) {
@@ -106,16 +97,11 @@ fn is_amp(name: &str) -> bool {
     name.to_uppercase().contains("THR")
 }
 
-fn paired_amp(stop: &AtomicBool) -> Result<Option<(u64, DeviceInformation)>> {
+fn paired_amp(stop: &AtomicBool) -> Result<Option<DeviceInformation>> {
     let selector = BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)?;
     for info in Limit::new(10, stop).wait(DeviceInformation::FindAllAsyncAqsFilter(&selector))? {
         if is_amp(&info.Name()?.to_string()) {
-            // 设备标识以 aa:bb:cc:dd:ee:ff 结尾
-            let id = info.Id()?.to_string();
-            let hex: String = id.chars().rev().take(17).collect::<Vec<_>>().into_iter().rev().filter(|c| *c != ':').collect();
-            if let Ok(address) = u64::from_str_radix(&hex, 16) {
-                return Ok(Some((address, info)));
-            }
+            return Ok(Some(info));
         }
     }
     Ok(None)
@@ -157,23 +143,28 @@ struct Ble {
 }
 
 impl Ble {
-    fn open(address: u64, paired: bool, limit: &Limit) -> Result<Ble> {
-        // 配对记录里没有地址类型，音箱用的是随机地址；扫描到的交给系统判断
-        let device = limit.wait(if paired {
-            BluetoothLEDevice::FromBluetoothAddressWithBluetoothAddressTypeAsync(address, BluetoothAddressType::Random)
-        } else {
-            BluetoothLEDevice::FromBluetoothAddressAsync(address)
-        })?;
+    fn open(address: u64, limit: &Limit) -> Result<Ble> {
+        let device = limit.wait(BluetoothLEDevice::FromBluetoothAddressAsync(address))?;
         let (tx, rx) = mpsc::channel();
         // 先建好对象再继续，中途失败时由 Drop 收尾，不会占着音箱
         let mut ble = Ble { device, session: None, services: vec![], characteristic: None, option: GattWriteOption::WriteWithoutResponse, room: 20, rx };
         let session = limit.wait(GattSession::FromDeviceIdAsync(&ble.device.BluetoothDeviceId()?))?;
         session.SetMaintainConnection(true)?;
         ble.session = Some(session.clone());
-        let found = limit.wait(ble.device.GetGattServicesAsync())?;
-        if found.Status()? != GattCommunicationStatus::Success {
-            return link("读不到音箱的蓝牙服务");
-        }
+        // 系统约 8 秒没连上就会返回失败，但 session 仍在继续连。这时不能拆掉重来，
+        // 否则音箱可能停在半连接状态，不再广播。
+        let found = loop {
+            let found = limit.wait(ble.device.GetGattServicesAsync())?;
+            let status = found.Status()?;
+            if status == GattCommunicationStatus::Success {
+                break found;
+            }
+            crate::log!("services: status {}, link {}, session {}", status.0, ble.device.ConnectionStatus()?.0, session.SessionStatus()?.0);
+            if limit.over() {
+                return link("读不到音箱的蓝牙服务");
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        };
         let services: Vec<_> = found.Services()?.into_iter().collect();
         ble.services = services.clone();
         let mut target = None;
