@@ -5,6 +5,7 @@
   <key>CFBundleIdentifier</key><string>io.github.thr30ii-mcp</string>
   <key>CFBundleName</key><string>THR30II</string>
   <key>CFBundleExecutable</key><string>thr30ii</string>
+  <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>NSHighResolutionCapable</key><true/>

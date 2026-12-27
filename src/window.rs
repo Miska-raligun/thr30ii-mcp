@@ -26,7 +26,15 @@ pub fn message(text: &str) {
 /// 打开窗口，关窗后断开音箱并退出程序。ready 在窗口打开后才调用。
 pub fn run(app: Arc<App>, ready: impl FnOnce()) -> Result<(), Box<dyn std::error::Error>> {
     let events = EventLoopBuilder::<Ask>::with_user_event().build();
-    let window = WindowBuilder::new().with_title(TITLE).with_inner_size(LogicalSize::new(1280.0, 830.0)).with_min_inner_size(LogicalSize::new(1100.0, 750.0)).build(&events)?;
+    let builder = WindowBuilder::new().with_title(TITLE).with_inner_size(LogicalSize::new(1280.0, 830.0)).with_min_inner_size(LogicalSize::new(1100.0, 750.0));
+    #[cfg(windows)]
+    let builder = {
+        use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+        use tao::{dpi::PhysicalSize, window::Icon};
+        let icon = |size| Icon::from_resource(1, Some(PhysicalSize::new(size, size))).ok(); // 见 build.rs
+        builder.with_window_icon(icon(32)).with_taskbar_icon(icon(256))
+    };
+    let window = builder.build(&events)?;
     let proxy = std::sync::Mutex::new(events.create_proxy());
     let _ = app.pick_files.set(Box::new(move || {
         let (tx, rx) = mpsc::channel();

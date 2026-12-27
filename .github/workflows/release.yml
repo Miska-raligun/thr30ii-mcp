@@ -38,7 +38,8 @@ jobs:
             Linux) tar -czf dist/thr30ii-${{ matrix.name }}.tar.gz -C target/release thr30ii ;;
             macOS)
               app=dist/THR30II.app/Contents
-              mkdir -p $app/MacOS
+              mkdir -p $app/MacOS $app/Resources
+              cp packaging/icon/icon.icns $app/Resources/
               cp target/release/thr30ii $app/MacOS/
               cp packaging/Info.plist $app/
               codesign --force --sign - dist/THR30II.app
