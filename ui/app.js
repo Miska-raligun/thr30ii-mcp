@@ -258,8 +258,9 @@ async function saveForScore() {
 }
 async function tuneScore() {
   const title = score.title, song = title.replace(/^\d+[-_. ]+/, '').replace(/\(\d+\)|教学版|\bFinal\b/gi, ' ').replace(/\s+/g, ' ').trim() || title
-  const track = !$('#practice').hidden && $('#track').selectedOptions[0]
-  await run('ai_new'); if (!await tune(`我要弹《${song}》，配一个电吉他音色` + (track ? `。我看的是谱里“${track.textContent}”这一轨` : ''))) return
+  const file = !$('#practice').hidden && window.playing && window.playing(), part = file && file.tracks[+$('#track').value]
+  const wish = [`歌名：${song}`, file && file.artist && `作者：${file.artist}`, part && part.name && `演奏：${part.name}`].filter(Boolean).join('\n')
+  await run('ai_new'); if (!await tune(wish, true)) return
   if (score && score.title === title) run('score_save', title, false); else toast('谱已经换了，这个音色没有存')
 }
 function showFollow(f) {
@@ -313,14 +314,14 @@ $('#aiNew').onclick = async () => { await run('ai_new'); await showChat(); $('#s
 $('#song').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#request').requestSubmit() } }
 let thinking = false
 // 让 AI 按一句话调音，成功时返回 true
-async function tune(wish) {
+async function tune(wish, song = false) {
   if (thinking) return false
   if (mood.state !== 'ok') { toast('先连上音箱再调'); return false }
   if (!ai.ready && !await setupAI()) return false
   const go = $('#aiGo'), label = text => { go.textContent = text; const b = $('#scoreAI'); if (b) { b.textContent = text; b.disabled = true } }
   thinking = go.disabled = true; document.body.classList.add('thinking'); say(LINES.think, true)
   let n = 0; const timer = setInterval(() => { label(`正在琢磨… ${++n} 秒`); if (n % 8 === 0) say(LINES.think, true) }, 1000); label('正在琢磨…')
-  const r = await run('ai', wish)
+  const r = await run('ai', wish, song)
   clearInterval(timer); thinking = go.disabled = false; await showChat(); showScore(score); document.body.classList.remove('thinking')
   if (!r) { say(LINES.stuck, true); return false }
   const missed = r.not_accepted_by_amp || []

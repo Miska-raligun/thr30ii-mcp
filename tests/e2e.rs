@@ -438,17 +438,21 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     let (head, body) = &seen[0];
     let head = head.to_lowercase();
     assert!(head.starts_with("post /v1/messages") && head.contains("bearer sk-test-secret") && head.contains("server-side-fallback-2026-07-01"), "{head}");
-    assert_eq!(json!([body["model"], body["fallbacks"], body["output_config"]["format"]["type"]]), json!(["claude-opus-5-6", "default", "json_schema"]));
-    assert!(body["messages"].to_string().contains("晴天") && body.to_string().contains("tone guide"));
+    assert_eq!(json!([body["model"], body["fallbacks"], body["output_config"]["effort"]]), json!(["claude-opus-5-6", "default", "low"]));
+    assert!(body["messages"][0].to_string().contains("晴天") && body["system"].to_string().contains("Lead / Boutique"));
+    assert!(!body["messages"].to_string().contains("Current tone"), "点歌不带当前音色");
+    assert!(seen[1].1["messages"].to_string().contains("Current tone"), "接着改要带");
     assert!(seen[1].1["messages"].to_string().contains("周杰伦 晴天"), "要带上上一次的要求");
     assert!(!body["messages"].to_string().contains("conversation so far"), "第一次没有历史");
 
     // 兼容 Claude 接口的其他服务：不用指定输出格式，回答外面包着别的字也能认
-    let service = fake_ai(port, vec![(200, message(format!("好的：\n```json\n{tone}\n```"), "end_turn"))]);
+    let service = fake_ai(port, vec![(400, json!({"type": "error", "error": {"type": "invalid_request_error", "message": "output_config"}})), (200, message(format!("好的：\n```json\n{tone}\n```"), "end_turn"))]);
     ui("ai_save", json!(["other-key", "some-model", url]));
     let done = ui("ai", json!(["再来一次"]));
     assert!(done.get("error").is_none(), "{done}");
-    let (head, body) = &service.join().unwrap()[0];
+    let seen = service.join().unwrap();
+    assert_eq!(seen[0].1["output_config"]["effort"], "low");
+    let (head, body) = &seen[1];
     assert!(head.to_lowercase().contains("x-api-key: other-key") && !head.contains("anthropic-beta") && body["model"] == "some-model" && body.get("output_config").is_none(), "{head}");
     let said = body["messages"].to_string();
     assert!(said.contains("周杰伦 晴天") && !said.contains("温暖一点"), "只记调成功的：{said}");
@@ -471,14 +475,14 @@ fn built_in_ai(app: &App, state: &Mutex<State>) {
     assert_eq!(config, json!({"api": "openai", "base_url": format!("{url}/v1"), "model": "local-model", "has_key": false, "ready": true}));
     let mut tone = tone;
     tone["gain"] = json!(22);
-    let service = fake_ai(port, vec![(400, json!({"error": {"message": "response_format is not supported"}})), (200, reply(format!("<think>{{先想想}}</think>{tone}"), "stop"))]);
+    let service = fake_ai(port, vec![(400, json!({"error": {"message": "reasoning_effort is not supported"}})), (400, json!({"error": {"message": "response_format is not supported"}})), (200, reply(format!("<think>{{先想想}}</think>{tone}"), "stop"))]);
     let done = ui("ai", json!(["轻一点"]));
     assert!(done.get("error").is_none(), "{done}");
     assert_eq!((state.lock().unwrap().values[&("Amp".to_string(), "Drive".to_string())] * 100.0).round(), 22.0);
     let seen = service.join().unwrap();
     assert!(seen[0].0.to_lowercase().starts_with("post /v1/chat/completions"), "{}", seen[0].0);
-    assert_eq!(json!([seen[0].1["model"], seen[0].1["response_format"]["type"], seen[1].1.get("response_format")]), json!(["local-model", "json_object", null]));
-    assert!(seen[1].1["messages"][0].to_string().contains("tone guide") && seen[1].1["messages"][1].to_string().contains("轻一点"));
+    assert_eq!(json!([seen[0].1["model"], seen[0].1["response_format"]["type"], seen[2].1.get("response_format"), seen[0].1["reasoning_effort"], seen[1].1.get("reasoning_effort")]), json!(["local-model", "json_object", null, "low", null]));
+    assert!(seen[2].1["messages"][0].to_string().contains("Lead / Boutique") && seen[2].1["messages"][1].to_string().contains("轻一点"));
 
     ui("ai_save", json!(["sk-openai", "m", format!("{url}/v1"), "openai"]));
     let after = state.lock().unwrap().values.clone();

@@ -204,7 +204,7 @@ impl App {
                 if self.thinking.swap(true, SeqCst) {
                     return invalid("上一单还没调完");
                 }
-                let result = self.make_tone(cut(arg(0), 500).trim());
+                let result = self.make_tone(cut(arg(0), 500).trim(), arg(1) == true);
                 self.thinking.store(false, SeqCst);
                 result
             }
@@ -412,7 +412,7 @@ impl App {
     }
 
     /// 一句话变成音色：读当前音色，问 AI，再发给音箱。
-    fn make_tone(&self, wish: &str) -> Result<Value> {
+    fn make_tone(&self, wish: &str, song: bool) -> Result<Value> {
         if wish.is_empty() {
             return invalid("先写点什么");
         }
@@ -421,9 +421,10 @@ impl App {
         }
         let current = self.worker.call(|c| c.get())?;
         let turns = self.turns.lock().unwrap().clone();
-        let answer = ai::design(wish, &current["tone"], &turns)?;
-        let changes = ai::changes(&answer);
-        let title = Some(cut(&answer["title"], 80)).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| wish.chars().take(40).collect());
+        let fresh = turns.is_empty() && (song || !ai::is_tweak(wish));
+        let answer = ai::design(wish, &current["tone"], &turns, fresh)?;
+        let changes = ai::changes(&answer, &current["tone"], fresh || answer["new"] == true);
+        let title = Some(cut(&answer["title"], 80)).filter(|t| !t.trim().is_empty()).or_else(|| turns.last().map(|t| t.title.clone())).unwrap_or_else(|| wish.chars().take(40).collect());
         let comment = cut(&answer["comment"], 300);
         let turn = ai::Turn { wish: wish.into(), title: title.clone(), comment: comment.clone(), tone: Value::Object(changes.clone()), undone: false };
         let done = self.worker.call(move |c| c.set(&changes, &title, &comment))?;

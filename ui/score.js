@@ -1,6 +1,7 @@
 'use strict'
 // 谱架：在程序里打开 Guitar Pro 谱，边看边播，打开时顺便换上它的音色。用 alphaTab 显示和播放。
 {
+  window.playing = () => tab && tab.score
   const box = $('#practice'), play = $('#play'), sheet = $('#sheet')
   let tab = null, engine = null, books = []
   const pressed = b => b.getAttribute('aria-pressed') === 'true'

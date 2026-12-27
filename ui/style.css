@@ -13,7 +13,7 @@ button, select, label { cursor: pointer; }
 .theatre { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 
 /* 舞台 */
-.stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 18px; padding: 12px 20px 0 24px; overflow: hidden;
+.stage { position: relative; display: grid; grid-template-columns: minmax(0, 660px) 236px; justify-content: center; gap: 18px; padding: 12px 20px 0 24px; overflow: hidden;
   background:
     linear-gradient(to top, var(--wood-dark) 0 8px, var(--wood) 8px 58px, var(--ink) 58px 61px, transparent 61px),
     repeating-linear-gradient(90deg, var(--curtain) 0 26px, #8d1825 40px, var(--curtain-dark) 56px, #8d1825 70px, var(--curtain) 84px); }
@@ -156,10 +156,13 @@ dialog h3 { font-size: 19px; } dialog p { margin: 6px 0; white-space: pre-wrap; 
 @media (max-height: 800px) { .hat { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 1200px) {
-  .stage { grid-template-columns: minmax(0, 1fr) 200px; gap: 14px; padding: 10px 14px 0 16px; }
+  .stage { grid-template-columns: minmax(0, 660px) 200px; gap: 14px; padding: 10px 14px 0 16px; }
   .head { padding: 8px 10px 9px; } .panel { padding: 6px 5px 4px; } .seg button { padding: 4px 3px; font-size: 12px; } .knobs { gap: 0; } .knobs.vol { padding-left: 4px; }
   .knob { width: 58px; } .board { gap: 7px; padding: 10px; } .pedal { padding: 7px 5px 8px; } .pedal .knob .dial { width: 34px; height: 34px; } .pedal .knob .dial::after { top: 4px; height: 11px; transform-origin: 50% 13px; } .pedal .knob span { font-size: 11px; }
 }
 
 #aiDialog label { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700; }
 #aiDialog select { width: 100%; } #aiDialog .fine { font-size: 12px; } #aiHint.bad { color: #b3261e; font-size: 14px; font-weight: 700; } #aiForget { margin-right: auto; }
+/* 全屏时舞台上的东西跟着变大，不然音箱缩在中间 */
+@media (min-width: 1600px) and (min-height: 940px) { .stage { zoom: 1.25; } }
+@media (min-width: 2300px) and (min-height: 1250px) { .stage { zoom: 1.6; } }
