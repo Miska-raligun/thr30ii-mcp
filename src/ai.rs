@@ -271,6 +271,17 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "会读写本机的凭据管理器"]
+    fn system_key_store() {
+        assert_eq!(secret::get(), None, "已经有真密钥，不能拿来测试");
+        secret::set("test-only").unwrap();
+        assert_eq!(secret::get().as_deref(), Some("test-only"));
+        secret::clear().unwrap();
+        secret::clear().unwrap();
+        assert_eq!(secret::get(), None);
+    }
+
+    #[test]
     fn answers_become_valid_changes() {
         let mut answer = json!({"title": "t", "comment": "c", "amp": "Lead / Classic", "cabinet": "British 4x12", "gain": 140, "master": 30, "bass": 50, "middle": -5, "treble": 60,
             "compressor": {"on": false, "sustain": 30, "level": 50}, "gate": {"on": true, "threshold_db": -120, "release": 20}});

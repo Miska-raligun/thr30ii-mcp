@@ -296,3 +296,16 @@ impl Drop for Ble {
         let _ = self.device.Close();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "需要蓝牙；只扫描，不连接"]
+    fn radio_works() {
+        let stop = AtomicBool::new(false);
+        println!("paired: {}", paired_amp(&stop).unwrap().is_some());
+        println!("advertising: {}", scan(&Limit::new(6, &stop)).unwrap().is_some());
+    }
+}

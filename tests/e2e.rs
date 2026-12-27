@@ -14,7 +14,10 @@ use thr30ii::control::{AMPS, CABINETS};
 use thr30ii::sim::{FakeAmp, State};
 use thr30ii::{api, preset, store};
 
-const EXE: &str = env!("CARGO_BIN_EXE_thr30ii");
+/// TEST_EXE 用于在另一台机器上运行交叉编译出来的测试。
+fn exe() -> String {
+    std::env::var("TEST_EXE").unwrap_or(env!("CARGO_BIN_EXE_thr30ii").into())
+}
 
 #[test]
 fn firmware_140() {
@@ -119,7 +122,7 @@ fn everything() {
     api::serve(api::bind(port).unwrap(), app.clone(), store::token(true).unwrap());
     assert!(api::bind(port).is_err(), "第二份程序不应能启动");
     app.worker.start();
-    let mut process = Command::new(EXE).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut process = Command::new(exe()).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let out = BufReader::new(process.stdout.take().unwrap());
     let mut a = Agent { process, out, id: 0 };
 
@@ -286,7 +289,7 @@ fn everything() {
 
     // MCP 走 HTTP
     let mcp_port = thr30ii::mcp::http_port();
-    let mut web = Command::new(EXE).args(["mcp", "--http"]).spawn().unwrap();
+    let mut web = Command::new(exe()).args(["mcp", "--http"]).spawn().unwrap();
     for _ in 0..50 {
         std::thread::sleep(Duration::from_millis(100));
         if TcpStream::connect(("127.0.0.1", mcp_port)).is_ok() {
