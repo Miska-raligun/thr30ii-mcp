@@ -95,10 +95,8 @@ cargo run -- --demo                             # 用模拟音箱打开窗口
 
 推送 `v` 开头的标签，GitHub Actions 会编译三个平台并发布。
 
-根目录里的 `.py` 文件和 `thr2/` 是旧的 Python 版，等 Rust 版在真音箱上测完就删。
-
 ## 来源
 
-协议代码移植自 [0xTHR-II](thr2/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](thr2/LICENSE-amp-workbench.txt)（MIT）。
+协议代码移植自 [0xTHR-II](licenses/LICENSE-0xTHR-II.txt)（MIT），1.50 固件的参数编号来自 [amp-workbench](licenses/LICENSE-amp-workbench.txt)（MIT）。
 
 “一句话调音色”的流程参考了 [ampwright](https://github.com/dogakocak/ampwright)（MIT），指南内容是为 THR30II 重新写的。
