@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+cache/
+state/
+log.txt
+我的音色/
+shot.png
