@@ -1,6 +1,6 @@
 [package]
 name = "thr30ii"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.94.1"
 description = "Yamaha THR30II Wireless Bluetooth tone controller with built-in AI and an MCP server"

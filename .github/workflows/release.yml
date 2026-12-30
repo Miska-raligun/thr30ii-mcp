@@ -1,8 +1,10 @@
 # 推送 v 开头的标签就测试、编译三个平台并发布，例如：git tag v0.2.0 && git push origin v0.2.0
 # 标签里带 - 的（v0.2.0-beta.1）发布为预览版。
+# 也可把仅含 Release vX.Y.Z 的版本提交推到 main，版本号须与 Cargo.toml 一致。
 name: release
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -11,6 +13,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.head_commit.message, 'Release v')
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +28,14 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Validate release commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$SUBJECT" == "Release v$version" ]]
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev libxdo-dev
@@ -54,7 +65,7 @@ jobs:
           path: dist/*
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -66,15 +77,19 @@ jobs:
           path: dist
           merge-multiple: true
       - run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          fi
           mkdir previous
-          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+          if [[ "$tag" != *-* ]]; then
             if gh release view --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release download --repo "$GITHUB_REPOSITORY" --pattern 'thr30ii-*' --dir previous
             fi
             python3 packaging/delta.py dist previous
           fi
           (cd dist && sha256sum * > SHA256SUMS.txt)
-          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $pre
+          case "$tag" in *-*) pre=--prerelease ;; esac
+          gh release create "$tag" --target "$GITHUB_SHA" dist/* --repo "$GITHUB_REPOSITORY" --title "$tag" --generate-notes $pre
         env:
           GH_TOKEN: ${{ github.token }}
