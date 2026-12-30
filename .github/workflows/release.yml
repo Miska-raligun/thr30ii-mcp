@@ -65,7 +65,7 @@ jobs:
           path: dist/*
 
   publish:
-    if: always() && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    if: always() && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')))
     needs: build
     runs-on: ubuntu-latest
     permissions:
