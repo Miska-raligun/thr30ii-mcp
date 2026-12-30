@@ -166,8 +166,9 @@
     <option value="quiet">安静 · 只跟谱</option><option value="local">本地互动</option>
     <option value="manual">神乐 · 只在叫她时</option><option value="auto">神乐 · 自动同步练习</option>
   </select></label>
+  <small id="sessionInfo"></small>
   <section id="shareHint" hidden>
-    <small>会共享曲名、音轨、用琴、播放时长和谱面动作统计。自动模式会在练习间歇、播完或长练时唤醒模型，可能产生费用。</small>
+    <small>会共享曲名、音轨、用琴、播放时长和谱面动作统计。自动模式从下次蓝牙连接起，连上和断开时各通知一次，可能产生模型费用。切换模式会清空待发通知。</small>
     <p id="bridgeHint"></p><button id="callKagura" type="button">叫神乐过来</button>
   </section>
   <label>制服<select id="costume"><option value="auto">随季节</option><option value="blazer">深蓝西装</option><option value="sailor">水手服</option><option value="vest">针织背心</option></select></label>

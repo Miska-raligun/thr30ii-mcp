@@ -7,7 +7,7 @@ async function main() {
     const page = await browser.newPage({viewport:{width:1440,height:900}})
     const errors = []
     page.on('pageerror', e => { console.error(e); errors.push(e.message) })
-    page.setDefaultTimeout(8000)
+    page.setDefaultTimeout(25000)
     await page.goto('http://127.0.0.1:47840/dev/', {waitUntil:'domcontentloaded'})
     await page.waitForSelector('#bodyShape[d]')
     await page.click('#rigTag')

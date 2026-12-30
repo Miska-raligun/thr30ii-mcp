@@ -15,7 +15,6 @@ use std::time::Duration;
 type Hook<T> = OnceLock<Box<dyn Fn() -> T + Send + Sync>>;
 
 pub struct App {
-    companion: Mutex<crate::companion::Companion>,
     pub updates: OnceLock<crate::update::Updates>,
     pub worker: Worker,
     /// 由窗口提供：选文件，以及把窗口带到前面。
@@ -54,7 +53,7 @@ fn plain(name: &str) -> String {
 
 impl App {
     pub fn new(opener: Opener) -> App {
-        App { companion: Mutex::new(crate::companion::Companion::new()), updates: OnceLock::new(), worker: Worker::new(opener), pick_files: OnceLock::new(), pick_folder: OnceLock::new(), show_window: OnceLock::new(), score: Mutex::new(None),
+        App { updates: OnceLock::new(), worker: Worker::new(opener), pick_files: OnceLock::new(), pick_folder: OnceLock::new(), show_window: OnceLock::new(), score: Mutex::new(None),
               following: false.into(), waiting: Mutex::new(None), inside: false.into(), books: Default::default(), thinking: false.into(), turns: Default::default() }
     }
 
@@ -78,10 +77,9 @@ impl App {
     /// 本机接口。
     pub fn api(&self, method: &str, p: &Value) -> Result<Value> {
         match method {
-            "companion_take" => self.companion.lock().unwrap().take(),
-            "get_practice_context" => self.companion.lock().unwrap().context(p),
+            "companion_ping" => self.worker.shared.companion.lock().unwrap().ping(),
             "companion_say" => {
-                let event = self.companion.lock().unwrap().reply(p)?;
+                let event = self.worker.shared.companion.lock().unwrap().reply(p)?;
                 self.worker.shared.emit(event);
                 Ok(json!({"queued":true}))
             }
@@ -169,9 +167,10 @@ impl App {
         let shared = &self.worker.shared;
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
         match method {
-            "companion_mode" => self.companion.lock().unwrap().configure(text(arg(0))),
-            "companion_event" => self.companion.lock().unwrap().enqueue(arg(0)),
-            "companion_status" => Ok(self.companion.lock().unwrap().status()),
+            "companion_mode" => self.worker.shared.companion.lock().unwrap().configure(text(arg(0))),
+            "companion_call" => self.worker.shared.companion.lock().unwrap().manual(),
+            "practice_sample" => self.worker.shared.companion.lock().unwrap().sample(arg(0)),
+            "companion_status" => Ok(self.worker.shared.companion.lock().unwrap().status()),
             "profile" | "outfit" | "select_guitar" | "set_guitar" | "dismiss" => {
                 shared.guitar(method, arg(0))?;
                 shared.guitar("rack", &Value::Null)
@@ -186,7 +185,7 @@ impl App {
                 let models: Map<String, Value> = MODEL_PARAMS.iter().map(|(m, p)| (m.to_string(), json!(p))).collect();
                 let (state, message) = shared.status();
                 let rack = shared.guitar("rack", &Value::Null)?;
-                Ok(json!({"companion":self.companion.lock().unwrap().status(), "version":crate::update::VERSION,"desktop":self.updates.get().is_some(),"rack": rack, "amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
+                Ok(json!({"companion":self.worker.shared.companion.lock().unwrap().status(), "version":crate::update::VERSION,"desktop":self.updates.get().is_some(),"rack": rack, "amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
                           "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "follow": self.follow_config(), "score": self.score_view(), "connect": self.worker.wanted(), "cursor": cursor}))
             }
             "poll" => Ok(json!(shared.events_since(arg(0).as_u64().unwrap_or(0) as usize))),

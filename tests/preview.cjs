@@ -26,6 +26,8 @@ async function main() {
     await page.goto('http://127.0.0.1:47840/dev/',{waitUntil:'domcontentloaded'})
     await page.waitForSelector('#bodyShape[d]')
     await page.click('#rigTag')
+    await page.selectOption('#buddyMode','auto')
+    await page.waitForSelector('#buddyMode:enabled')
     await page.selectOption('#instrument','LP')
     await page.waitForSelector('#positions button')
     await page.click('#shutRack')
@@ -53,16 +55,8 @@ async function main() {
     if (await page.isVisible('#shelf')) throw Error('Shelf must be hidden while reading')
     if ((await page.locator('#sheet').boundingBox()).height < 700) throw Error('Sheet lost its vertical space')
     await snap('score')
-    await page.click('#rigTag')
-    await page.selectOption('#buddyMode','auto')
-    await page.waitForSelector('#buddyMode:enabled')
-    await page.click('#shutRack')
-    const summaries = []
-    page.on('request',r=>{
-      if (!r.url().endsWith('/ui-api') || !r.postData()) return
-      const [method, args] = JSON.parse(r.postData())
-      if (method==='companion_event') summaries.push(args[0])
-    })
+    const queue=()=>JSON.parse(fs.readFileSync(path.join(home,'practice.json'),'utf8')).pending
+    if (queue().length!==1 || queue()[0].reason!=='start') throw Error('Expected one start')
     await page.click('#play')
     for (const pose of ['low','high','rest','chord']) {
       await page.waitForSelector('#duo[data-pose='+pose+']')
@@ -70,9 +64,14 @@ async function main() {
     }
     await page.waitForSelector('#miniLine:visible',{timeout:24000})
     await snap('finish')
-    const result=summaries.find(s=>s.reason==='finished')
-    if (!result || result.seconds<10 || !result.score_actions.high || !result.score_actions.low)
-      throw Error('Missing playback summary: '+JSON.stringify(summaries))
+    if (queue().length!==1) throw Error('Unexpected mid-session wake')
+    await page.locator('#connect').evaluate(b=>b.click())
+    await page.waitForSelector('body[data-mood=idle]')
+    const events=queue(), result=events[1]?.summary, score=result?.scores[0]
+    if (events.length!==2 || events[1].reason!=='end' || result.session!==events[0].summary.session ||
+        result.played_ms<10000 || result.connected_ms<result.played_ms ||
+        !score?.score_actions.high || !score.score_actions.low)
+      throw Error('Bad connection summary: '+JSON.stringify(events))
   } catch(e) { await snap('debug'); throw e }
   finally { await browser.close() }
 }

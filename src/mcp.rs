@@ -149,7 +149,8 @@ fn without_nulls(v: &Value) -> Map<String, Value> {
 fn run_tool(name: &str, args: &Value) -> Result<String> {
     let mut args = without_nulls(args);
     let result = match name {
-        "get_practice_context" | "companion_say" => api::call(name,&Value::Object(args),Duration::from_secs(3))?,
+        "get_practice_context" => crate::companion::context(&Value::Object(args))?,
+        "companion_say" => api::call(name,&Value::Object(args),Duration::from_secs(3))?,
         "tone_guide" => return Ok(GUIDE.into()),
         "list_options" => control::options(),
         "amp_status" => call("status", json!({}), false)?,
@@ -241,8 +242,9 @@ pub fn run_stdio(mut kagura: bool) {
             kagura = false;
             // Passive bridge: never open a window or try to connect Bluetooth.
             std::thread::spawn(|| loop {
-                if let Ok(event) = api::call("companion_take",&json!({}),Duration::from_secs(2)) {
-                    if let Some(id) = event["id"].as_str() { send(crate::companion::wake(id).to_string()); }
+                let _ = api::call("companion_ping",&json!({}),Duration::from_secs(2));
+                if let Some(event) = crate::companion::next() {
+                    send(crate::companion::wake(&event).to_string());
                 }
                 std::thread::sleep(Duration::from_secs(3));
             });

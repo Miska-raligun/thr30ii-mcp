@@ -342,7 +342,7 @@ $('#request').onsubmit = async e => {
 }
 
 const HANDLE = {
-  rack: club.render, companion_reply: companion.reply,
+  rack: club.render, companion_reply: companion.reply, practice_boundary: companion.boundary,
   status: showStatus, state: showState, card(title, comment) { showCard([title, comment]); current = presets.includes(title) ? title : ''; drawList(); hop(); say(LINES.agent, true) },
   param(unit, param, value) {
     if (unit === 'GuitarProc' && /Enable$/.test(param)) { const p = pedals[param.replace('Enable', '')]; if (p) p.power(!!value) }

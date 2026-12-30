@@ -168,10 +168,13 @@ fn everything() {
     assert_eq!(a.ok("get_guitar",json!({}))["guitar"]["current"]["position"],"neck");
     a.ok("select_guitar",json!({"id":""}));
     // Exercise the actual stdio bridge without a model, device or external transport.
-    let event = json!({"session":"test-1","title":"把位练习","reason":"finished","seconds":96,"score_actions":{"high":7}});
-    assert!(app.ui("companion_event",&[event.clone()])["error"].is_string());
+    app.ui("connect",&[json!(false)]);
+    is("idle");
     assert_eq!(app.ui("companion_mode",&[json!("auto")])["mode"],"auto");
-    assert!(app.ui("companion_event",&[event])["error"].is_null());
+    app.ui("connect",&[json!(true)]);
+    is("ok");
+    let session = app.ui("companion_status",&[])["session"].clone();
+    assert!(session.is_string());
     let mut bridge = Command::new(exe()).args(["mcp","--kagura"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = bridge.stdin.take().unwrap();
     let mut output = BufReader::new(bridge.stdout.take().unwrap());
@@ -194,13 +197,26 @@ fn everything() {
     assert!(!prompt.contains("把位练习"));
     let id = prompt.split_once("id=").unwrap().1.split('。').next().unwrap();
     let ctx = a.ok("get_practice_context",json!({"id":id}));
-    assert_eq!(ctx["sessions"][0]["seconds"],96);
+    assert_eq!(ctx["reason"],"start");
+    assert_eq!(ctx["summary"]["session"],session);
     let cursor = app.worker.shared.cursor();
     let reply = json!({"id":id,"text":"休息一下吧。"});
     a.ok("companion_say",reply.clone());
-    assert!(app.worker.shared.events_since(cursor).1.contains(&json!(["companion_reply","test-1","休息一下吧。"])));
+    assert!(app.worker.shared.events_since(cursor).1.contains(&json!(["companion_reply",session,"休息一下吧。"])));
     a.fails("companion_say",reply);
+    for n in 1..=2 {
+        app.ui("practice_sample",&[json!({"session":session,"key":"piece","seq":n,"score_actions":{"high":n}})]);
+    }
+    app.ui("connect",&[json!(false)]);
+    is("idle");
+    let q: Value = serde_json::from_slice(&std::fs::read(store::home().join("practice.json")).unwrap()).unwrap();
+    assert_eq!(q["pending"].as_array().unwrap().len(),1);
+    assert_eq!(q["pending"][0]["reason"],"end");
+    assert_eq!(q["pending"][0]["summary"]["session"],session);
+    assert_eq!(q["pending"][0]["summary"]["scores"][0]["score_actions"]["high"],2);
     app.ui("companion_mode",&[json!("local")]);
+    app.ui("connect",&[json!(true)]);
+    is("ok");
     a.fails("get_practice_context",json!({"id":id}));
     drop(input);
     assert!(bridge.wait().unwrap().success());
