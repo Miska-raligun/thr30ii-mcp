@@ -16,7 +16,20 @@ jobs:
       - name: Exercise guitar controls in Chrome with simulated amp
         run: |
           npm install --no-save --ignore-scripts playwright-core@1.56.1
-          THR_HOME="$(mktemp -d)" target/debug/thr30ii web &
+          export THR_HOME="$(mktemp -d)"
+          target/debug/thr30ii web &
           trap 'kill $!' EXIT
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:47840/dev/ >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
+          node tests/preview.cjs
+          kill $!
+          wait $! || true
+          THR_HOME="$(mktemp -d)" target/debug/thr30ii web &
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:47840/dev/ >/dev/null
           node tests/club.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-preview
+          path: preview/*.png
+          retention-days: 5

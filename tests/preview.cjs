@@ -1,0 +1,61 @@
+// Exercise the unmodified web frontend with a temporary home and a basic position drill.
+const { chromium } = require('playwright-core')
+const fs = require('node:fs')
+const path = require('node:path')
+const at = require('../ui/vendor/alphatab.js')
+const home = process.env.THR_HOME
+if (!home || fs.existsSync(path.join(home,'settings.json'))) throw Error('Use a fresh test home')
+const importer = new at.importer.AlphaTexImporter()
+importer.initFromString('0.6 1.6 2.6 3.6 | 12.1 11.1 10.1 9.1 | r r r r | (0.6 2.5 2.4) (0.6 2.5 2.4) r r | 0.5 1.5 2.5 3.5 | 9.2 10.2 11.2 12.2 | 0.4 1.4 2.4 3.4 | 9.3 10.3 11.3 12.3', new at.Settings())
+const score = importer.readScore()
+score.title = '把位练习'
+score.tempo = 85
+score.tracks[0].name = '电吉他'
+fs.writeFileSync(path.join(home,'把位练习.gp'),new at.exporter.Gp7Exporter().export(score,new at.Settings()))
+fs.writeFileSync(path.join(home,'settings.json'),JSON.stringify({scores_dir:home}))
+async function main() {
+  const browser = await chromium.launch({channel:'chrome'})
+  const page = await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'})
+  const snap = async name => {
+    await page.waitForTimeout(420)
+    await page.screenshot({path:'preview/'+name+'.png'})
+  }
+  page.on('pageerror',e=>console.error(e))
+  page.setDefaultTimeout(13000)
+  try {
+    await page.goto('http://127.0.0.1:47840/dev/',{waitUntil:'domcontentloaded'})
+    await page.waitForSelector('#bodyShape[d]')
+    await page.click('#rigTag')
+    await page.selectOption('#instrument','LP')
+    await page.waitForSelector('#positions button')
+    await page.click('#shutRack')
+    await snap('idle')
+    await page.click('#connect')
+    await page.waitForSelector('body[data-mood=ok]')
+    await snap('stage')
+    await page.click('#category [data-v="Hi Gain"]')
+    await page.waitForTimeout(600)
+    await page.click('#ampKnobs b')
+    await page.fill('#ampKnobs input','93')
+    await page.press('#ampKnobs input','Enter')
+    await snap('gain')
+    await page.click('#rigTag')
+    await page.selectOption('#instrument','ST')
+    await page.waitForSelector('#positions button:nth-child(5)')
+    await page.click('#positions button:nth-child(2)')
+    await page.waitForSelector('#positions button:nth-child(2)[aria-pressed=true]')
+    await snap('guitar')
+    await page.click('#shutRack')
+    await page.click('#practiceOpen')
+    await page.click('#shelf button')
+    await page.waitForSelector('#play:enabled')
+    await snap('score')
+    await page.click('#play')
+    for (const pose of ['low','high','rest','chord']) {
+      await page.waitForSelector('#duo[data-pose='+pose+']')
+      await snap(pose)
+    }
+  } catch(e) { await snap('debug'); throw e }
+  finally { await browser.close() }
+}
+main().catch(e=>{ console.error(e); process.exitCode=1 })
