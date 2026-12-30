@@ -1,5 +1,5 @@
 [package]
-# v0.7.0：练琴陪伴与 Kagura 联动
+# v0.7.0 练琴陪伴与 Kagura 联动
 name = "thr30ii"
 version = "0.7.0"
 edition = "2024"
