@@ -83,7 +83,7 @@ fn desktop(auto: bool, fake: bool) {
     };
     store::open_log();
     std::panic::set_hook(Box::new(|p| thr30ii::log!("{p}")));
-    thr30ii::log!("thr30ii {}", env!("CARGO_PKG_VERSION"));
+    thr30ii::log!("thr30ii {}", thr30ii::update::VERSION);
     let app = Arc::new(App::new(if fake { demo() } else { Box::new(ble::open) }));
     let shared = app.clone();
     // 窗口打开后才连音箱：连到一半时程序若退出，音箱会卡住，要重启才能再连

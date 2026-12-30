@@ -183,7 +183,7 @@ pub fn handle(message: &Value) -> Option<Value> {
             let wanted = p["protocolVersion"].as_str().unwrap_or("");
             let version = VERSIONS.iter().find(|v| **v == wanted).unwrap_or(&VERSIONS[0]);
             Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}, "prompts": {}}, "instructions": INSTRUCTIONS,
-                      "serverInfo": {"name": "thr30ii", "title": "Yamaha THR30II", "version": env!("CARGO_PKG_VERSION")}}))
+                      "serverInfo": {"name": "thr30ii", "title": "Yamaha THR30II", "version": crate::update::VERSION.trim_start_matches('v')}}))
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
