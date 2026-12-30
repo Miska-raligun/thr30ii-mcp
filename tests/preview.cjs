@@ -16,6 +16,13 @@ fs.writeFileSync(path.join(home,'settings.json'),JSON.stringify({scores_dir:home
 async function main() {
   const browser = await chromium.launch({channel:'chrome'})
   const page = await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN',reducedMotion:'reduce'})
+  // Fetch bootstrap assets over independent connections to the simulator.
+  // Keep UI calls, score data, audio and workers on Chromium's native transport.
+  await page.route(/^http:\/\/127\.0\.0\.1:47840\/dev\/(?:[\w.-]+\.(?:css|js))?$/, async route=>{
+    const response=await route.fetch({headers:{connection:'close'},timeout:10000})
+    if (!response.ok()) throw Error('Failed to load '+response.url())
+    await route.fulfill({response})
+  })
   const snap = async name => {
     await page.waitForTimeout(420)
     await page.screenshot({path:'preview/'+name+'.png'})
@@ -73,7 +80,7 @@ async function main() {
         !score?.score_actions.high || !score.score_actions.low)
       throw Error('Bad connection summary: '+JSON.stringify(events))
     await require('./club.cjs')(page)
-  } catch(e) { await snap('debug'); throw e }
+  } catch(e) { console.error(e); await snap('debug').catch(console.error); throw e }
   finally { await browser.close() }
 }
 main().catch(e=>{ console.error(e); process.exitCode=1 })
