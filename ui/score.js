@@ -28,7 +28,7 @@
     const r = await run('scores'); if (!r) return
     books = r.scores; $('#shelfDir').textContent = r.folder ? '换文件夹' : '选文件夹'; $('#shelfDir').title = r.folder || ''; drawShelf(); $('#scoreSearch').focus()
   }
-  function close() { $('#mini').classList.remove('playing'); if (tab) { const old = tab; tab = null; guard(() => old.destroy()); $('#tab').replaceChildren() } }
+  function close() { club.state(false); $('#mini').classList.remove('playing'); if (tab) { const old = tab; tab = null; guard(() => old.destroy()); $('#tab').replaceChildren() } }
 
   async function open(book) {
     if (book.locked) { if (await run('open_score', book.i, true)) toast('这份谱作者加了锁，已用 Guitar Pro 打开'); return }
@@ -57,7 +57,8 @@
       $('#sourceRow').hidden = !score.backingTrack; $('#source').value = '3'; sound()
     })
     on(mine.playerReady, () => { play.disabled = false; play.textContent = '▶ 播放'; mine.masterVolume = +$('#volume').value })
-    on(mine.playerStateChanged, e => { $('#mini').classList.toggle('playing', e.state === 1); $('#mini').style.setProperty('--beat', `${60 / ((mine.score && mine.score.tempo) || 120) / mine.playbackSpeed}s`); play.textContent = e.state === 1 ? '⏸ 暂停' : '▶ 播放' })
+    on(mine.playedBeatChanged, beat => { if (beat?.voice?.bar?.staff?.track?.index === +$('#track').value) club.beat(beat) })
+    on(mine.playerStateChanged, e => { club.state(e.state === 1); $('#mini').classList.toggle('playing', e.state === 1); $('#mini').style.setProperty('--beat', `${60 / ((mine.score && mine.score.tempo) || 120) / mine.playbackSpeed}s`); play.textContent = e.state === 1 ? '⏸ 暂停' : '▶ 播放' })
     on(mine.playerPositionChanged, e => { $('#clock').textContent = `${time(e.currentTime)} / ${time(e.endTime)}` })
     try {
       const score = at.importer.ScoreLoader.loadScoreFromBytes(data, mine.settings), guitar = score.tracks.findIndex(t => t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31)
@@ -73,9 +74,9 @@
   $('#scoreSearch').oninput = drawShelf
   $('#shelfDir').onclick = async () => { const r = await run('pick_scores'); if (r) { showFollow(r); shelf() } }
   $('#speed').append(...[.4, .5, .6, .7, .75, .8, .9, 1, 1.1, 1.25].map(v => el('option', { value: v, textContent: Math.round(v * 100) + '%', selected: v === 1 })))
-  $('#speed').onchange = e => { if (tab) tab.playbackSpeed = +e.target.value }
+  $('#speed').onchange = e => { if (tab) { tab.playbackSpeed = +e.target.value; $('#mini').style.setProperty('--beat', 60 / (tab.score?.tempo || 120) / tab.playbackSpeed + 's') } }
   $('#volume').oninput = e => { if (tab) tab.masterVolume = +e.target.value }
-  $('#track').onchange = e => { if (!tab) return; const t = tab.score.tracks; tab.changeTrackMute(t, false); tab.renderTracks([t[+e.target.value]]); if (pressed($('#mute'))) tab.changeTrackMute([t[+e.target.value]], true) }
+  $('#track').onchange = e => { if (!tab) return; club.state($('#mini').classList.contains('playing')); const t = tab.score.tracks; tab.changeTrackMute(t, false); tab.renderTracks([t[+e.target.value]]); if (pressed($('#mute'))) tab.changeTrackMute([t[+e.target.value]], true) }
   $('#source').onchange = e => { if (!tab) return; tab.pause(); play.disabled = true; play.textContent = '加载中…'; tab.settings.player.playerMode = +e.target.value; tab.updateSettings(); sound(); if (tab.isReadyForPlayback) { play.disabled = false; play.textContent = '▶ 播放' } }
   toggle('mute', now => tab.changeTrackMute([tab.score.tracks[+$('#track').value]], now))
   toggle('loop', now => { tab.isLooping = now })

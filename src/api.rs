@@ -12,10 +12,11 @@ use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const MAX_BODY: u64 = 64 * 1024;
-pub const UI: [(&str, &str, &[u8]); 7] = [
+pub const UI: [(&str, &str, &[u8]); 8] = [
     ("index.html", "text/html; charset=utf-8", include_bytes!("../ui/index.html")),
     ("style.css", "text/css; charset=utf-8", include_bytes!("../ui/style.css")),
     ("app.js", "text/javascript; charset=utf-8", include_bytes!("../ui/app.js")),
+    ("club.js", "text/javascript; charset=utf-8", include_bytes!("../ui/club.js")),
     ("score.js", "text/javascript; charset=utf-8", include_bytes!("../ui/score.js")),
     // 显示和播放谱的 alphaTab，以及它的字体和音源，许可证见 licenses/
     ("vendor/alphatab.js", "text/javascript; charset=utf-8", include_bytes!("../ui/vendor/alphatab.js")),

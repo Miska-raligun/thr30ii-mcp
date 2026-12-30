@@ -117,6 +117,7 @@ function feel() {
   const extra = { 'Hi Gain': .2, Special: .14, Lead: .04, Clean: -.25, Acoustic: -.4, Flat: -.4, Bass: -.2 }[mood.category] || 0
   const awake = mood.state === 'ok', heat = awake ? Math.min(1, Math.max(0, gain + extra)) : 0
   document.body.style.setProperty('--heat', heat.toFixed(3)); document.body.style.setProperty('--loud', awake ? master : 0)
+  club.feel(heat, awake)
   const mouth = !awake ? 'sleep' : heat > .85 ? 'scream' : heat > .62 ? 'grin' : heat > .3 ? 'smile' : 'calm'
   if (mouth !== mood.mouth) { $('#mouth').innerHTML = MOUTH[mouth]; $('#mouth').setAttribute('transform', `translate(300 ${mood.eyes === 1 ? 170 : mood.eyes ? 152 : 146}) scale(${mood.eyes === 1 ? .72 : .95})`); mood.mouth = mouth }
   const tilt = (heat - .35) * 26
@@ -191,7 +192,7 @@ function openChip(unit) {
 function miniStage(open) {
   if (open === !$('#mini').hidden) return
   $('#mini').hidden = !open; document.body.classList.toggle('practicing', open)
-  if (open) { const s = $('#mini .ministage'); move($('#hat'), s); move($('#connect'), s); move($('.grille'), s); move($('#ampKnobs'), $('#mini')); $('#mini .minirow').before($('#ampKnobs')); move($('.cabpick'), $('#mini .minirow')); move($('#request'), $('#mini')) }
+  if (open) { const s = $('#mini .ministage'); move($('#duo'), s); move($('#hat'), s); move($('#connect'), s); move($('.grille'), s); move($('#ampKnobs'), $('#mini')); $('#mini .minirow').before($('#ampKnobs')); move($('.cabpick'), $('#mini .minirow')); move($('#request'), $('#mini')) }
   else { const p = $('#miniPedal').firstChild; if (p) openChip(Object.keys(pedals).find(u => pedals[u].node === p)); [...homes.keys()].reverse().forEach(goHome) }
 }
 const show = (key, v) => { const k = knobs.get(key); if (k && typeof v === 'number' && Date.now() - k.held > 600) k.show(v) }
@@ -339,6 +340,7 @@ $('#request').onsubmit = async e => {
 }
 
 const HANDLE = {
+  rack: club.render,
   status: showStatus, state: showState, card(title, comment) { showCard([title, comment]); current = presets.includes(title) ? title : ''; drawList(); hop(); say(LINES.agent, true) },
   param(unit, param, value) {
     if (unit === 'GuitarProc' && /Enable$/.test(param)) { const p = pedals[param.replace('Enable', '')]; if (p) p.power(!!value) }
@@ -351,6 +353,7 @@ const HANDLE = {
 }
 async function start() {
   info = await api('boot'); presets = info.presets; ai = info.ai || {}
+  club.start(info.rack)
   const seg = (id, names, choose) => $(id).append(...Object.entries(names).map(([v, text]) => { const b = el('button', { textContent: text, onclick: () => choose(v) }); b.dataset.v = v; return b }))
   const amp = (category, character) => { const id = Object.keys(info.amps).find(k => info.amps[k] === `${category} / ${character}`); if (id) { setAmp(id); hop(); feel(); run('model', 'Amp', id) } }
   seg('#category', CATEGORY, v => amp(v, mood.character || 'Classic')); seg('#character', CHARACTER, v => amp(mood.category || 'Clean', v))

@@ -172,3 +172,64 @@ dialog h3 { font-size: 19px; } dialog p { margin: 6px 0; white-space: pre-wrap; 
 @media (min-width: 1600px) and (min-height: 940px) { .stage { zoom: 1.25; } }
 @media (min-width: 2300px) and (min-height: 1250px) { .stage { zoom: 1.6; } }
 .switch + .tubes { margin-left: 0; }
+
+/* 乐手和小舞台共用一套 SVG。宽窗口三列，窄窗口把她放到点歌栏上方。 */
+#duo { display: flex; flex-direction: column; align-items: center; min-height: 0; z-index: 3; position: relative; }
+.side #duo { flex: 1; justify-content: flex-end; }
+#playerArt { background: none; border: 0; padding: 0; max-width: 100%; width: 200px; min-height: 0; aspect-ratio: 8/9; }
+#playerArt svg { display: block; width: 100%; height: 100%; overflow: visible; }
+#rigTag { background: var(--cream); color: var(--ink); font-weight: 800; border: var(--line); border-radius: 10px; padding: 3px 10px; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: none; }
+#rigTag.pending, #rigTag:hover { background: var(--sun); }
+.stage.wide { grid-template-columns: minmax(145px,225px) minmax(520px,660px) 216px; gap: 10px; }
+.stage > #duo { align-self: end; padding-bottom: 13px; }
+.stage > #duo #playerArt { width: 100%; }
+.ministage { padding: 12px 10px 8px 123px; min-height: 161px; justify-content: flex-end; }
+.ministage #duo { position: absolute; bottom: 4px; left: 3px; width: 116px; }
+.ministage #rigTag { border-width: 2px; font-size: 12px; padding: 2px 5px; }
+#duo .jacket, #duo .sleeve { fill: #2c3250; }
+#duo[data-outfit=vest] .jacket { fill: #f9db8e; }
+#duo[data-outfit=sailor] .jacket, #duo:not([data-outfit=blazer]) .sleeve { fill: #fff8e6; }
+#duo .collar { display: none; }
+#duo[data-outfit=sailor] .collar { display: block; stroke: #293759; stroke-width: 9; }
+#duo .torso { transform-origin: 97px 213px; transition: transform .17s; }
+#duo .girlHead { transform-origin: 100px 136px; transition: transform .16s; }
+#duo .axe { transform-origin: 85px 187px; transition: transform .14s; }
+#duo .strum { transform-origin: 57px 146px; }
+#duo .kick { transform-origin: 121px 214px; transition: transform .16s; }
+#duo .fretHand { transform: translateX(var(--fret,0px)); transition: transform .08s; }
+#duo.slide .fretHand { transition-duration: .25s; }
+#duo .focus, #duo .rest, #duo .cheer { display: none; }
+#duo:is([data-pose=rest],[data-pose=hold]) .dots,
+#duo:is([data-pose=low],[data-pose=fast]) .happy,
+#duo:is([data-pose=high],[data-pose=chord],[data-pose=bend]) :is(.dots,.happy) { display: none; }
+#duo:is([data-pose=rest],[data-pose=hold]) .rest,
+#duo:is([data-pose=low],[data-pose=fast]) .focus,
+#duo:is([data-pose=high],[data-pose=chord],[data-pose=bend]) .cheer { display: block; }
+#duo[data-pose=low] .torso { transform: translateY(6px) rotate(6deg); }
+#duo:is([data-pose=low],[data-pose=fast]) .girlHead { transform: rotate(7deg); }
+#duo:is([data-pose=high],[data-pose=bend]) .girlHead { transform: rotate(-10deg); }
+#duo:is([data-pose=high],[data-pose=bend]) .axe { transform: rotate(-16deg); }
+#duo:is([data-pose=high],[data-pose=chord]) .kick { transform: rotate(-45deg); }
+#duo[data-pose=bend] .torso { transform: rotate(-8deg); }
+#duo[data-pose=rest] .girlHead { transform: rotate(5deg); }
+@media (prefers-reduced-motion: no-preference) {
+  #playerArt svg { animation: nod 3s ease-in-out infinite; transform-origin: bottom; }
+  .playing #duo:not([data-pose=rest]) svg { animation-duration: var(--beat,.5s); }
+  #duo.vibrato .fretHand { animation: shakeHand .15s linear infinite alternate; }
+  #playerArt:hover .girlHead { transform: rotate(-6deg); }
+}
+@keyframes nod { 50% { transform: scaleY(.974) rotate(-1deg); } }
+@keyframes shakeHand { to { transform: translateX(calc(var(--fret) + 4px)); } }
+#guitars { width: min(420px,95vw); max-height: 92vh; overflow: auto; }
+#guitars header { display: flex; align-items: center; justify-content: space-between; }
+#guitars label { display: grid; grid-template-columns: 94px minmax(0,1fr); gap: 7px; margin: 10px 0; align-items: center; }
+#guitars input, #guitars select { min-width: 0; accent-color: var(--teal); }
+#guitars input[type=checkbox] { width: auto; justify-self: start; }
+#guitars button { padding: 5px 10px; }
+#positions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+#positions [aria-pressed=true] { background: var(--sun); }
+#pot label { grid-template-columns: 58px 1fr 36px; }
+#pot output { text-align: right; font-variant-numeric: tabular-nums; }
+#proposal { padding: 12px; border-radius: 10px; background: var(--cream); }
+#guitars summary { cursor: pointer; font-weight: bold; padding-top: 10px; }
+#rigError { color: var(--curtain); }

@@ -150,7 +150,23 @@ fn everything() {
     a.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     assert_eq!(a.rpc("ping", json!({})), json!({}));
     let tools = a.rpc("tools/list", json!({}));
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 10);
+    let names = tools["tools"].as_array().unwrap();
+    assert_eq!(names.len(), 17);
+    for name in ["get_rig","list_guitars","get_guitar","get_guitar_options","select_guitar","set_guitar","suggest_guitar_settings"] {
+        assert!(names.iter().any(|t| t["name"] == name));
+    }
+    assert!(a.ok("get_rig",json!({}))["instrument"]["guitar"].is_null());
+    assert_eq!(a.ok("list_guitars",json!({}))["profiles"]["LP"]["pickups"],"HH");
+    a.ok("select_guitar",json!({"id":"LP"}));
+    assert_eq!(a.ok("get_guitar_options",json!({}))["positions"].as_array().unwrap().len(),3);
+    a.fails("set_guitar",json!({"id":"LP","settings":{"position":"middle"}}));
+    let request = json!({"id":"LP","settings":{"position":"neck","knobs":{"neck_tone":7}}});
+    a.ok("suggest_guitar_settings",request.clone());
+    assert_eq!(a.ok("get_guitar",json!({}))["guitar"]["current"]["position"],"bridge");
+    assert_eq!(app.ui("boot",&[])["rack"]["pending"]["settings"]["position"],"neck");
+    a.ok("set_guitar",request);
+    assert_eq!(a.ok("get_guitar",json!({}))["guitar"]["current"]["position"],"neck");
+    a.ok("select_guitar",json!({"id":""}));
     let status = a.ok("amp_status", json!({}));
     assert_eq!(status["max_master"], 50.0);
     let guide = a.call("tone_guide", json!({})).1;

@@ -31,6 +31,57 @@
       </div>
     </div>
     <aside class="side">
+      <section id="duo" aria-label="吉他手">
+        <button id="playerArt" type="button" title="我的吉他与制服" aria-label="打开吉他设置">
+          <svg viewBox="0 0 240 270" fill="#ffe7ce" stroke="#261510" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <defs><pattern id="plaid" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#555974" stroke="none"/><path d="M4 0V18M0 4H18" stroke="#30304a" stroke-width="6"/><path d="M12 0V18M0 12H18" stroke="#ccc5b7" stroke-width="1"/></pattern></defs>
+            <path d="M71 213l-5 39h21l5-38"/>
+            <path d="M69 232l-3 20h21l2-20" fill="#30304a"/>
+            <path d="M88 257H55q-2-15 21-14 13 0 12 14Z" fill="#603b32"/>
+            <g class="kick"><path d="M113 212l8 40h21l-8-42"/>
+              <path d="M117 231l4 21h21l-4-21" fill="#30304a"/>
+              <path d="M120 257h34q1-15-22-14-14 0-12 14Z" fill="#603b32"/>
+            </g>
+            <g class="torso">
+              <path fill="url(#plaid)" d="M65 183h72l22 36q-57 15-114 0Z"/>
+              <path d="M79 199l-6 22m27-20v22m21-22 6 21" fill="none" stroke-width="3"/>
+              <path class="sleeve" d="M124 147q11-6 31 12l19-8 9 22q-32 31-60 6Z"/>
+              <path class="jacket" d="M75 131h51l18 70H58Z"/>
+              <path fill="white" d="M79 137h44l-21 43Z"/>
+              <path class="collar" d="M63 137l18 19 20 7 22-7 14-19" fill="none"/>
+              <path fill="#c13b49" d="M100 151q-23-17-20 0-2 17 20 4 24 13 21-4 1-17-21 0Z"/><circle cx="101" cy="152" r="5" fill="#a81f2d" stroke-width="3"/>
+              <g class="girlHead">
+                <path fill="#713925" d="M19 92Q9 41 53 19C110-9 172 24 171 79q22 25 2 44l-7-9q-13 37-73 23-66 12-76-19l-6 6Q0 112 19 92Z"/>
+                <path d="M48 86Q77 73 80 50q10 42 29 24 9-7 13-27l12 15 5-16q25 15 22 52-3 50-90 35Q53 124 48 86Z"/>
+                <path fill="#713925" d="M50 75q-6 33 21 60-25-1-34-25"/>
+                <path fill="#ffcf33" stroke-width="3" d="M148 26l-16 22h10l-2 13 17-23h-10Z"/>
+                <g class="expression" fill="#261510">
+                  <g class="dots"><ellipse cx="91" cy="98" rx="4.8" ry="10" stroke="none"/><ellipse cx="139" cy="96" rx="4.8" ry="10" stroke="none"/></g>
+                  <path class="happy" d="M108 111q7 9 14-1" fill="none"/>
+                  <path class="focus" d="M81 83l14 5m36-1 12-6m-35 36q6-9 14-1" fill="none"/>
+                  <g class="cheer"><path d="M83 90l14 7-14 5m60-14-13 9 13 4" fill="none"/><path d="M105 108l20-2q-6 30-20 2Z" fill="#ff847b" stroke-width="4"/></g>
+                  <path class="rest" d="M82 99q8 6 15-1m34-1q6 5 13-2" fill="none"/>
+                  <path d="M75 108l-2 4m9-4-2 4m67-7-2 4m8-5-2 4" stroke="#ed6957" stroke-width="3"/>
+                </g>
+              </g>
+              <g class="axe">
+                <g transform="rotate(-16 85 187)">
+                  <path fill="#754b37" d="M91 181h110v13H91Z"/>
+                  <path fill="#6a4230" d="M196 180l30-3 3 20-33-2Z"/>
+                  <path d="M201 179v-5m10 4v-5m10 4v-5m-20 24v5m10-5v5m10-4v5" stroke-width="4"/>
+                  <path id="bodyShape" fill="var(--paint)"/>
+                  <path id="pickguard" fill="#fff8e6" stroke-width="2.5" d="M65 173q31 7 53-5l-8 13v16l8 7q-33-7-55 2Z"/>
+                  <g id="pickupArt" stroke-width="2.5"></g>
+                  <circle cx="66" cy="209" r="3" fill="#fff" stroke-width="2"/>
+                  <circle class="fretHand" cx="166" cy="188" r="12"/>
+                </g>
+              </g>
+              <g class="strum"><path class="sleeve" d="M63 143q-38 16-23 42 8 12 26 7l2-20-12-6"/><circle cx="68" cy="185" r="12"/></g>
+            </g>
+          </svg>
+        </button>
+        <button type="button" id="rigTag">选吉他 ▾</button>
+      </section>
       <div class="bubble" id="bubble" aria-live="polite"></div>
       <div class="ticket" id="ticket"><small>正在演出</small><strong></strong><p></p></div>
       <form class="request" id="request">
@@ -95,6 +146,32 @@
   <datalist id="aiModels"></datalist>
   <p class="fine" id="aiHint"></p>
   <div><button type="button" id="aiForget">删掉密钥</button><button value="no" formnovalidate>算了</button><button value="yes" class="go">保存</button></div></form></dialog>
+<dialog id="guitars" aria-labelledby="guitarTitle">
+  <header><h3 id="guitarTitle">我的吉他</h3><button id="shutRack" aria-label="关闭">✕</button></header>
+  <label>制服<select id="costume"><option value="auto">随季节</option><option value="blazer">深蓝西装</option><option value="sailor">水手服</option><option value="vest">针织背心</option></select></label>
+  <label>当前吉他<select id="instrument"></select></label>
+  <section id="physical">
+    <small>记录手里的琴，实体拨杆和旋钮需要自己调。</small>
+    <section id="positions"></section>
+    <section id="pot"></section>
+    <section id="proposal" hidden><b>建议手动调整</b><p></p><button class="go" id="confirmRig">调好了</button> <button id="ignoreRig">忽略</button></section>
+  </section>
+  <details><summary>＋ 添加自己的琴</summary>
+    <form id="newGuitar">
+      <label>琴名<input name="id" placeholder="我的日落色 LP" maxlength="40" required></label>
+      <label>模板<select name="template"></select></label>
+      <label>琴体颜色<input name="color" type="color" value="#ffcf33"></label>
+      <label>型号 / 拾音器<input name="details" maxlength="100"></label>
+      <label>调弦<input name="tuning" placeholder="E Standard"></label>
+      <label>弦径<input name="strings" placeholder="10-46"></label>
+      <label>自定档位<input name="positions" placeholder="逗号分隔，留空用默认值"></label>
+      <label>支持切单<input type="checkbox" name="split"></label>
+      <button class="go">保存并使用</button>
+    </form>
+  </details>
+  <p id="rigError" role="alert"></p>
+</dialog>
+<script src="club.js"></script>
 <script src="app.js"></script>
 <script src="score.js"></script>
 </body>

@@ -10,6 +10,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo test --locked --no-default-features
       - run: for file in ui/*.js; do node --check "$file"; done
+      - name: Exercise guitar controls in Chrome with simulated amp
+        run: |
+          npm install --no-save --ignore-scripts playwright-core@1.56.1
+          THR_HOME="$(mktemp -d)" target/debug/thr30ii web &
+          trap 'kill $!' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:47840/dev/ >/dev/null
+          node tests/club.cjs
