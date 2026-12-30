@@ -4,6 +4,9 @@ on:
     branches: [feat/guitar-club]
   pull_request:
     paths: ['src/**', 'ui/**', 'tests/**', 'packaging/delta.py', 'Cargo.*']
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

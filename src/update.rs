@@ -14,7 +14,7 @@ pub const VERSION: &str = match option_env!("THR_RELEASE") {
     None => concat!("v", env!("CARGO_PKG_VERSION")),
 };
 
-fn hash(data: &[u8]) -> String { format!("{:x}", Sha256::digest(data)) }
+fn hash(data: &[u8]) -> String { Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect() }
 
 fn platform() -> Result<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -231,6 +231,7 @@ mod tests {
     use super::*;
     #[test]
     fn delta_matches_python_publisher() {
+        assert_eq!(hash(b"abc"),"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         let patch = [120, 218, 11, 241, 8, 50, 100, 96, 100, 104, 96, 0, 2, 22, 32, 46, 73, 204, 204, 1, 0, 31, 225, 3, 79];
         let mut expected = vec![65;256];
         expected.extend_from_slice(b"tail");
