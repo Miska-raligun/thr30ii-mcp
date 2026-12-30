@@ -76,6 +76,11 @@ impl App {
     /// 本机接口。
     pub fn api(&self, method: &str, p: &Value) -> Result<Value> {
         match method {
+            "list_guitars" | "get_guitar" | "get_guitar_options" | "select_guitar" | "set_guitar" | "suggest_guitar_settings" => self.worker.shared.guitar(method, p),
+            "get_rig" => {
+                let tone = if self.worker.connected() { self.worker.call(|c| c.get())? } else { Value::Null };
+                Ok(json!({"amp":tone, "instrument":self.worker.shared.guitar("get_guitar", p)?}))
+            }
             "status" => {
                 let (state, message) = self.worker.shared.status();
                 Ok(json!({"connected": state == "ok", "message": message, "max_master": *self.worker.shared.max_master.lock().unwrap()}))
@@ -107,7 +112,8 @@ impl App {
                 };
                 let (preset, name, keep) = (preset::read(path)?, name.clone(), p["keep_master"] != false);
                 control::check_preset(&preset)?;
-                self.worker.call(move |c| c.load_for_agent(&preset, &name, keep))
+                let file = path.to_path_buf();
+                self.worker.call(move |c| c.load_file(&preset, &name, keep, file, true))
             }
             "import_presets" => {
                 let path = text(&p["path"]).to_string();
@@ -142,12 +148,14 @@ impl App {
         let shared = &self.worker.shared;
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
         match method {
+            "profile" | "outfit" | "select_guitar" | "set_guitar" | "dismiss" => shared.guitar(method, arg(0)),
             "boot" => {
                 let cursor = shared.cursor(); // 先记位置再取状态：宁可重复收到，也不漏掉
                 let amps: Map<String, Value> = AMPS.iter().map(|(a, n)| (a.to_string(), json!(n))).collect();
                 let models: Map<String, Value> = MODEL_PARAMS.iter().map(|(m, p)| (m.to_string(), json!(p))).collect();
                 let (state, message) = shared.status();
-                Ok(json!({"amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
+                let rack = shared.guitar("rack", &Value::Null)?;
+                Ok(json!({"rack": rack, "amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
                           "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "follow": self.follow_config(), "score": self.score_view(), "connect": self.worker.wanted(), "cursor": cursor}))
             }
             "poll" => Ok(json!(shared.events_since(arg(0).as_u64().unwrap_or(0) as usize))),
@@ -169,7 +177,7 @@ impl App {
                 let preset = preset::read(&path)?;
                 control::check_preset(&preset)?;
                 self.new_chat();
-                self.worker.submit(move |c| c.load(&preset, &name, keep))
+                self.worker.submit(move |c| c.load_file(&preset, &name, keep, path, false))
             }
             "restore" => {
                 let Some(preset) = shared.original.lock().unwrap().clone() else { return invalid(self.worker.offline()) };
@@ -201,6 +209,8 @@ impl App {
                 };
                 let Some(path) = path.filter(|p| p.parent() == Some(store::presets_dir().as_path())) else { return invalid("只能删自己存的音色") };
                 store::discard(&path).or_else(|e| invalid(format!("没删掉：{e}")))?;
+                let sidecar = path.with_extension("rig.json");
+                if sidecar.exists() { let _ = store::discard(&sidecar); }
                 if let Some((score, now)) = self.score.lock().unwrap().as_mut() {
                     if let Some(i) = score.tones.iter().position(|t| t.path == path) {
                         score.tones.remove(i);
@@ -359,7 +369,8 @@ impl App {
         let preset = preset::read(path)?;
         control::check_preset(&preset)?;
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        self.worker.submit(move |c| c.load(&preset, &name, true))?;
+        let file = path.to_path_buf();
+        self.worker.submit(move |c| c.load_file(&preset, &name, true, file, false))?;
         self.new_chat();
         Ok(())
     }
@@ -445,12 +456,24 @@ impl App {
         let current = self.worker.call(|c| c.get())?;
         let turns = self.turns.lock().unwrap().clone();
         let fresh = turns.is_empty() && (song || !ai::is_tweak(wish));
-        let answer = ai::design(wish, &current["tone"], &turns, fresh)?;
+        let rig = self.worker.shared.guitar("get_guitar", &Value::Null)?;
+        let answer = ai::design_for_guitar(wish, &current["tone"], &turns, fresh, &rig["guitar"])?;
+        if self.worker.shared.guitar("get_guitar", &Value::Null)?["revision"] != rig["revision"] {
+            return invalid("吉他设置变了，请重新调音");
+        }
         let changes = ai::changes(&answer, &current["tone"], fresh || answer["new"] == true);
         let title = Some(cut(&answer["title"], 80)).filter(|t| !t.trim().is_empty()).or_else(|| turns.last().map(|t| t.title.clone())).unwrap_or_else(|| wish.chars().take(40).collect());
         let comment = cut(&answer["comment"], 300);
         let turn = ai::Turn { wish: wish.into(), title: title.clone(), comment: comment.clone(), tone: Value::Object(changes.clone()), undone: false };
         let done = self.worker.call(move |c| c.set(&changes, &title, &comment))?;
+        if answer["guitar"].is_object() && !rig["guitar"].is_null() {
+            let suggestion = json!({"id":rig["guitar"]["id"],"revision":rig["revision"],"settings":answer["guitar"]});
+            if self.worker.shared.guitar("suggest_guitar_settings", &suggestion).is_err() {
+                self.worker.shared.emit(json!(["note","已调音箱，忽略了不适用的吉他建议"]));
+            }
+        } else if fresh {
+            let _ = self.worker.shared.guitar("dismiss", &json!({"revision":rig["revision"]}));
+        }
         let mut turns = self.turns.lock().unwrap();
         turns.push(turn);
         let extra = turns.len().saturating_sub(ai::MEMORY);

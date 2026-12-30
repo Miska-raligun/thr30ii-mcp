@@ -20,6 +20,7 @@ const INSTRUCTIONS: &str = "Controls a real Yamaha THR30II Wireless guitar amp o
 For a song, a player or a style (\"I want to play ...\"), call tone_guide first and follow it: it has the workflow, what each amp resembles, \
 starting points, and how to fix a tone from the user's feedback.
 
+For guitar requests read get_rig first. Never claim mechanical changes. Use suggest_guitar_settings for recommendations, set_guitar only to record user confirmation.
 Workflow: get_tone to see the current settings, then either set_tone with only the settings you want to change, or load_preset for a factory \
 starting point. Every change can be reverted with undo. Call list_options for amp, cabinet and effect names. The user may be playing or turning \
 knobs too, so read the tone again before building on it.
@@ -72,7 +73,23 @@ fn tools() -> Value {
     let tool = |name: &str, description: &str, schema: Value, hints: &Value| json!({"name": name, "description": description, "inputSchema": schema, "annotations": hints});
     let none = || object(json!({}), &[]);
     let string = |d: &str| json!({"type": "string", "description": d});
+    let guitar = || object(json!({
+        "id":string("Active guitar id from get_guitar"),
+        "revision":{"type":"integer","minimum":0},
+        "settings":object(json!({
+            "position":string("Exact position from get_guitar_options"),
+            "knobs":{"type":"object","additionalProperties":{"type":"number","minimum":0,"maximum":10}},
+            "split":{"type":"boolean"}
+        }), &[])
+    }), &["id","settings"]);
     json!([
+        tool("get_rig", "Read amp (null offline), active guitar and pending physical suggestions.", none(), &read),
+        tool("list_guitars", "List templates and personal guitar profiles.", none(), &read),
+        tool("get_guitar", "Read recorded guitar settings and pending suggestion. Null if unspecified.", none(), &read),
+        tool("get_guitar_options", "Allowed positions, knobs and split for current guitar.", none(), &read),
+        tool("select_guitar", "Select a profile explicitly requested by the user. Empty id clears selection.", object(json!({"id":string("Profile id")}), &["id"]), &change(false,true)),
+        tool("set_guitar", "Record only settings the user says are physically in place. Does not operate hardware.", guitar(), &change(false,true)),
+        tool("suggest_guitar_settings", "Display suggested physical adjustments for confirmation. No hardware changes.", guitar(), &change(false,true)),
         tool("amp_status", "Check whether the amp is connected, and the user's master volume limit. Opens the app if it isn't running.", none(), &read),
         tool("list_options", "List every amp model, cabinet, effect type, and the settings each effect type has.", none(), &read),
         tool("tone_guide", "How to turn a song, player, style or complaint (\"too muddy\") into settings. Read it before designing a tone.", none(), &read),
@@ -149,7 +166,7 @@ fn run_tool(name: &str, args: &Value) -> Result<String> {
             let path = std::path::absolute(path).or_else(|e| invalid(e.to_string()))?;
             call(name, json!({"path": path.to_string_lossy()}), false)?
         }
-        "list_presets" => call(name, args.into(), false)?,
+        "get_rig" | "list_guitars" | "get_guitar" | "get_guitar_options" | "select_guitar" | "set_guitar" | "suggest_guitar_settings" | "list_presets" => call(name, args.into(), false)?,
         "get_tone" | "load_preset" | "undo" | "save_tone" => call(name, args.into(), true)?,
         _ => return invalid(format!("Unknown tool {name:?}.")),
     };
@@ -178,7 +195,7 @@ pub fn handle(message: &Value) -> Option<Value> {
                                                  "arguments": [{"name": "song", "required": true}]}]})),
         "prompts/get" if p["name"] == "song_tone" => {
             let song = p["arguments"]["song"].as_str().unwrap_or("");
-            let text = format!("I want to play this on my THR30II: {song}\n\nFollow this guide, then set the tone.\n\n{GUIDE}");
+            let text = format!("I want to play this on my THR30II: {song}\n\nRead get_rig. Follow this guide, then set the tone.\n\n{GUIDE}");
             Ok(json!({"description": "Set the amp up for a song.", "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}))
         }
         "prompts/get" => Err((-32602, "Unknown prompt")),

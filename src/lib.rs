@@ -12,6 +12,7 @@ pub mod ble;
 pub mod client;
 pub mod control;
 pub mod error;
+pub mod guitar;
 pub mod mcp;
 pub mod patch;
 pub mod preset;

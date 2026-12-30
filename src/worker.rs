@@ -23,6 +23,7 @@ struct Queued {
 
 /// 各线程共用的状态。
 pub struct Shared {
+    pub rack: Mutex<Value>,
     /// 已丢弃的旧事件数，和最近的事件。
     events: Mutex<(usize, VecDeque<Value>)>,
     arrived: Condvar,
@@ -90,6 +91,7 @@ impl Worker {
     pub fn new(opener: Opener) -> Worker {
         let (tx, rx) = mpsc::channel();
         let shared = Shared {
+            rack: Mutex::new(crate::guitar::load()),
             events: Default::default(), arrived: Condvar::new(), pending: Default::default(), status: Mutex::new(("busy", "正在启动".into())),
             max_master: Mutex::new(store::max_master()), stopping: false.into(), halt: (store::settings().get("connect") != Some(&json!(true))).into(), can_undo: false.into(), original: Default::default(),
             state: Mutex::new(Value::Null), card: Mutex::new(json!(["", ""])),
@@ -247,7 +249,7 @@ fn refuse(jobs: &mpsc::Receiver<Queued>) {
 pub struct Core {
     thr: Thr,
     shared: Arc<Shared>,
-    history: Vec<Value>, // 每次换音色或由 AI 改动前的音色，供撤销
+    history: Vec<(Value, Value)>, // 每次换音色或由 AI 改动前的音色，供撤销
     refresh_at: Option<Instant>,
 }
 
@@ -333,7 +335,8 @@ impl Core {
     }
 
     fn remember(&mut self, preset: Value) {
-        self.history.push(preset);
+        let rack = self.shared.rack.lock().unwrap();
+        self.history.push((preset, json!({"id":rack["active"],"pending":rack["pending"]})));
         if self.history.len() > 30 {
             self.history.remove(0);
         }
@@ -373,7 +376,7 @@ impl Core {
     }
 
     pub fn undo(&mut self) -> Result<Value> {
-        let Some(preset) = self.history.last().cloned() else { return invalid("Nothing to undo.") };
+        let Some((preset, rig)) = self.history.last().cloned() else { return invalid("Nothing to undo.") };
         let (patch, now) = self.snapshot()?;
         let (wanted, allowed, mut warnings) = (preset::master(&preset), (self.limit() / 100.0).max(preset::master(&now)), vec![]);
         if wanted > allowed {
@@ -381,6 +384,7 @@ impl Core {
         }
         let rejected = control::send(&mut self.thr, &preset, &patch, Some(wanted.min(allowed)))?;
         self.history.pop();
+        self.shared.guitar("restore", &rig)?;
         let answer = self.report(warnings, rejected)?;
         self.shared.show_card("", "");
         self.shared.emit(json!(["note", "撤销了一步"]));
@@ -409,6 +413,12 @@ impl Core {
         Ok(Value::Null)
     }
 
+    pub fn load_file(&mut self, preset: &Value, name: &str, keep: bool, path: PathBuf, agent: bool) -> Result<Value> {
+        let result = if agent { self.load_for_agent(preset, name, keep)? } else { self.load(preset, name, keep)? };
+        self.shared.recall_rig(&path);
+        Ok(result)
+    }
+
     pub fn load(&mut self, preset: &Value, name: &str, keep_master: bool) -> Result<Value> {
         let (patch, before) = self.snapshot()?;
         let hold = keep_master.then(|| preset::master(&before));
@@ -423,6 +433,7 @@ impl Core {
     pub fn save(&mut self, path: PathBuf, name: &str) -> Result<Value> {
         let patch = self.thr.read_tone()?;
         preset::write(&self.preset_of(&patch, name), &path)?;
+        self.shared.save_rig(&path);
         self.shared.emit(json!(["saved", name, store::names()]));
         Ok(json!({"saved": name, "file": path.display().to_string()}))
     }
