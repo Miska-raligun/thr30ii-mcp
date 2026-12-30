@@ -32,6 +32,7 @@
     </div>
     <aside class="side">
       <section id="duo" aria-label="吉他手">
+        <p id="stageLine" class="girlLine" role="status" hidden></p>
         <button id="playerArt" type="button" title="我的吉他与制服" aria-label="打开吉他设置">
           <svg viewBox="0 0 240 270" fill="#ffe7ce" stroke="#261510" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
             <defs><pattern id="plaid" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#555974" stroke="none"/><path d="M4 0V18M0 4H18" stroke="#30304a" stroke-width="6"/><path d="M12 0V18M0 12H18" stroke="#ccc5b7" stroke-width="1"/></pattern></defs>
@@ -41,6 +42,10 @@
             <g class="kick"><path d="M113 212l8 40h21l-8-42"/>
               <path d="M117 231l4 21h21l-4-21" fill="#30304a"/>
               <path d="M120 257h34q1-15-22-14-14 0-12 14Z" fill="#603b32"/>
+            </g>
+            <g class="tea" stroke-width="3">
+              <path d="M205 242q18-7 15 4t-14 5" fill="none"/><path d="M185 237h23q1 20-8 20h-7q-8 0-8-20Z" fill="#fff8e6"/>
+              <path d="M193 231q6-4 0-9m7 7q6-4 0-10" stroke="#fff8e6" fill="none"/>
             </g>
             <g class="torso">
               <path fill="url(#plaid)" d="M65 183h72l22 36q-57 15-114 0Z"/>
@@ -79,10 +84,14 @@
               </g>
               <g class="strum"><path class="sleeve" d="M63 143q-38 16-23 42 8 12 26 7l2-20-12-6"/><circle cx="68" cy="185" r="12"/></g>
             </g>
+            <g fill="none" stroke="#fff8e6" class="snore"><path d="M174 55h13l-13 12h14m5-38h19l-19 17h20"/></g>
+            <path class="spark" d="M188 20l4 14 14 4-14 4-4 14-4-14-14-4 14-4Z" stroke-width="3" fill="#ffcf33"/>
+            <g class="loose" stroke-width="4"><path d="M29 193Q3 250 54 243" fill="none"/><path d="M40 239h22v9H40Z" fill="#1fa38f"/><path d="M62 244h12"/></g>
           </svg>
         </button>
         <button type="button" id="rigTag">选吉他 ▾</button>
       </section>
+      <p id="sideLine" class="girlLine" role="status" hidden></p>
       <div class="bubble" id="bubble" aria-live="polite"></div>
       <div class="ticket" id="ticket"><small>正在演出</small><strong></strong><p></p></div>
       <form class="request" id="request">
@@ -118,6 +127,7 @@
   <section class="score" id="score" hidden><small>正在练</small><strong></strong><div></div></section>
   <section class="mini" id="mini" aria-label="小舞台" hidden>
     <div class="ministage"></div>
+    <p id="miniLine" class="girlLine" role="status" hidden></p>
     <div class="minirow"><select id="miniAmp" aria-label="箱头"></select></div>
     <div class="chips" id="chips" role="group" aria-label="效果器"></div>
     <div id="miniPedal"></div>
@@ -152,6 +162,14 @@
   <div><button type="button" id="aiForget">删掉密钥</button><button value="no" formnovalidate>算了</button><button value="yes" class="go">保存</button></div></form></dialog>
 <dialog id="guitars" aria-labelledby="guitarTitle">
   <header><h3 id="guitarTitle">我的吉他</h3><button id="shutRack" aria-label="关闭">✕</button></header>
+  <label>陪练<select id="buddyMode">
+    <option value="quiet">安静 · 只跟谱</option><option value="local">本地互动</option>
+    <option value="manual">神乐 · 只在叫她时</option><option value="auto">神乐 · 自动同步练习</option>
+  </select></label>
+  <section id="shareHint" hidden>
+    <small>会共享曲名、音轨、用琴、播放时长和谱面动作统计。自动模式会在练习间歇、播完或长练时唤醒模型，可能产生费用。</small>
+    <p id="bridgeHint"></p><button id="callKagura" type="button">叫神乐过来</button>
+  </section>
   <label>制服<select id="costume"><option value="auto">随季节</option><option value="blazer">深蓝西装</option><option value="sailor">水手服</option><option value="vest">针织背心</option></select></label>
   <label>当前吉他<select id="instrument"></select></label>
   <section id="physical">
@@ -175,6 +193,7 @@
   </details>
   <p id="rigError" role="alert"></p>
 </dialog>
+<script src="companion.js"></script>
 <script src="club.js"></script>
 <script src="app.js"></script>
 <script src="score.js"></script>

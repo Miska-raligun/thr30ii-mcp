@@ -28,7 +28,7 @@
     const r = await run('scores'); if (!r) return
     books = r.scores; $('#shelfDir').textContent = r.folder ? '换文件夹' : '选文件夹'; $('#shelfDir').title = r.folder || ''; drawShelf(); $('#scoreSearch').focus()
   }
-  function close() { club.state(false); $('#mini').classList.remove('playing'); if (tab) { const old = tab; tab = null; guard(() => old.destroy()); $('#tab').replaceChildren() } }
+  function close() { companion.close(); club.state(false); $('#mini').classList.remove('playing'); if (tab) { const old = tab; tab = null; guard(() => old.destroy()); $('#tab').replaceChildren() } }
 
   async function open(book) {
     if (book.locked) { if (await run('open_score', book.i, true)) toast('这份谱作者加了锁，已用 Guitar Pro 打开'); return }
@@ -52,14 +52,16 @@
     let first = 0 // 先看吉他轨
     const on = (event, f) => event.on(arg => { if (tab === mine) f(arg) })
     on(mine.error, e => { console.error(e); toast('这份谱打不开：' + (e.message || e)); shelf() })
+    on(mine.playerFinished, () => { if (!mine.isLooping) { club.state(false); companion.finish() } })
     on(mine.scoreLoaded, score => {
+      companion.open($('#scoreTitle').textContent)
       $('#track').replaceChildren(...score.tracks.map((t, i) => el('option', { value: i, textContent: `${i + 1}. ${t.name}`, selected: i === first })))
       $('#sourceRow').hidden = !score.backingTrack; $('#source').value = '3'; sound()
     })
     on(mine.playerReady, () => { play.disabled = false; play.textContent = '▶ 播放'; mine.masterVolume = +$('#volume').value })
     on(mine.playedBeatChanged, beat => { if (beat?.voice?.bar?.staff?.track?.index === +$('#track').value) club.beat(beat) })
-    on(mine.playerStateChanged, e => { club.state(e.state === 1); $('#mini').classList.toggle('playing', e.state === 1); $('#mini').style.setProperty('--beat', `${60 / ((mine.score && mine.score.tempo) || 120) / mine.playbackSpeed}s`); play.textContent = e.state === 1 ? '⏸ 暂停' : '▶ 播放' })
-    on(mine.playerPositionChanged, e => { $('#clock').textContent = `${time(e.currentTime)} / ${time(e.endTime)}` })
+    on(mine.playerStateChanged, e => { companion.play(e.state === 1); club.state(e.state === 1); $('#mini').classList.toggle('playing', e.state === 1); $('#mini').style.setProperty('--beat', `${60 / ((mine.score && mine.score.tempo) || 120) / mine.playbackSpeed}s`); play.textContent = e.state === 1 ? '⏸ 暂停' : '▶ 播放' })
+    on(mine.playerPositionChanged, e => { companion.position(e,mine.isLooping); $('#clock').textContent = `${time(e.currentTime)} / ${time(e.endTime)}` })
     try {
       const score = at.importer.ScoreLoader.loadScoreFromBytes(data, mine.settings), guitar = score.tracks.findIndex(t => t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31)
       first = Math.max(0, guitar); mine.renderScore(score, [first])

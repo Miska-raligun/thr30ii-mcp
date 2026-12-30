@@ -71,6 +71,7 @@ const club = (() => {
     $('#instrument').value = r.active
     $('#physical').hidden = !g
     draw(g || r.profiles.LP)
+    companion.instrument(previous,r.active)
     if (previous !== undefined && previous !== r.active && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       $('.axe').animate([{opacity:0,transform:'translateY(20px)'},{opacity:1}],{duration:280})
     $('#rigTag').textContent = !g ? '选吉他 ▾' : next ? '调整建议 ●' : g.id+' · '+label(g.current.position)+' ▾'
@@ -113,7 +114,11 @@ const club = (() => {
     }
     layout()
     new ResizeObserver(layout).observe(stage)
-    $('#playerArt').onclick = $('#rigTag').onclick = () => $('#guitars').showModal()
+    $('#rigTag').onclick = () => $('#guitars').showModal()
+    $('#playerArt').onclick = e => {
+      if (e.target.closest('.girlHead')) companion.touch()
+      else $('#guitars').showModal()
+    }
     $('#shutRack').onclick = () => $('#guitars').close()
     $('#instrument').onchange = e => change('select_guitar',{id:e.target.value})
     $('#costume').onchange = e => change('outfit',{value:e.target.value})
@@ -146,6 +151,7 @@ const club = (() => {
   function beat(b) {
     if (!playing) return
     const node = $('#duo'), p = performancePose(b), now = performance.now()
+    companion.beat(b,p.pose)
     node.classList.toggle('slide',!!p.slide)
     node.classList.toggle('vibrato',!!p.vibrato)
     const shift = Math.max(-43,21-3.3*p.fret)

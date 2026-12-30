@@ -1,0 +1,25 @@
+const assert = require('node:assert/strict')
+const vm = require('node:vm')
+const src = require('node:fs').readFileSync('ui/companion.js','utf8')
+const Clock = vm.runInNewContext(src+'\nPracticeClock')
+let now = 0
+const c = new Clock(()=>now)
+c.play(true)
+now = 30500
+c.play(true)
+c.beat({voice:{bar:{index:5}}},'high')
+c.position({currentTick:1500},true)
+c.position({currentTick:0,isSeek:true},true)
+assert.equal(c.loops,0)
+c.position({currentTick:1600},true)
+c.position({currentTick:0},true)
+assert.equal(c.loops,1)
+c.play(false)
+now += 180000
+c.beat({},'high')
+assert.equal(c.seconds(),30)
+assert.equal(c.actions.high,1)
+assert.equal(c.bar,6)
+c.play(true)
+now += 600
+assert.equal(c.seconds(),31)

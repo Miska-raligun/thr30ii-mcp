@@ -53,11 +53,26 @@ async function main() {
     if (await page.isVisible('#shelf')) throw Error('Shelf must be hidden while reading')
     if ((await page.locator('#sheet').boundingBox()).height < 700) throw Error('Sheet lost its vertical space')
     await snap('score')
+    await page.click('#rigTag')
+    await page.selectOption('#buddyMode','auto')
+    await page.waitForSelector('#buddyMode:enabled')
+    await page.click('#shutRack')
+    const summaries = []
+    page.on('request',r=>{
+      if (!r.url().endsWith('/ui-api') || !r.postData()) return
+      const [method, args] = JSON.parse(r.postData())
+      if (method==='companion_event') summaries.push(args[0])
+    })
     await page.click('#play')
     for (const pose of ['low','high','rest','chord']) {
       await page.waitForSelector('#duo[data-pose='+pose+']')
       await snap(pose)
     }
+    await page.waitForSelector('#miniLine:visible',{timeout:24000})
+    await snap('finish')
+    const result=summaries.find(s=>s.reason==='finished')
+    if (!result || result.seconds<10 || !result.score_actions.high || !result.score_actions.low)
+      throw Error('Missing playback summary: '+JSON.stringify(summaries))
   } catch(e) { await snap('debug'); throw e }
   finally { await browser.close() }
 }
