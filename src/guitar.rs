@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 fn defaults() -> Value {
-    let mut rack = json!({"active":"","profiles":{}, "outfit":"auto","pending":null,"revision":0});
+    let mut rack = json!({"active":"","profiles":{}, "outfit":"blazer","pending":null,"revision":0});
     for (id, kind, pickups, color) in [
         ("LP", "LP", "HH", "#ffcf33"), ("ST", "ST", "SSS", "#1fa38f"),
         ("HSS", "ST", "HSS", "#ec827b"), ("Tele", "Tele", "SS", "#ffda83"),
@@ -109,6 +109,15 @@ fn update(r: &mut Value, method: &str, p: &Value) -> Result<()> {
     Ok(())
 }
 
+// Don't overwrite an unrelated file just because it has the same stem as a preset.
+pub fn sidecar(path: &Path) -> Option<Value> {
+    let file = path.with_extension("rig.json");
+    let meta = std::fs::symlink_metadata(&file).ok()?;
+    if !meta.is_file() || meta.len() > 32768 { return None }
+    let v: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    (v["version"] == 1 && v["source"] == "thr30ii" && v["guitar"]["id"].is_string()).then_some(v)
+}
+
 impl Shared {
     pub fn guitar(&self, method: &str, p: &Value) -> Result<Value> {
         let mut rack = self.rack.lock().unwrap();
@@ -140,20 +149,22 @@ impl Shared {
         let file = path.with_extension("rig.json");
         let rack = self.rack.lock().unwrap();
         let g = active(&rack);
+        if std::fs::symlink_metadata(&file).is_ok() && sidecar(path).is_none() {
+            self.emit(json!(["note","保留已有的同名文件，未写入吉他设置"]));
+            return;
+        }
         let result = if g.is_null() {
             if !file.exists() { return }
-            std::fs::remove_file(file)
+            store::discard(&file)
         } else {
-            store::write_private(&file, &json!({"version":1,"guitar":g}).to_string())
+            store::write_private(&file, &json!({"version":1,"source":"thr30ii","guitar":g}).to_string())
         };
         if let Err(e) = result { self.emit(json!(["note",format!("音色已存，吉他记录未更新：{e}")])); }
     }
 
     pub fn recall_rig(&self, path: &Path) {
         let _ = self.guitar("dismiss", &Value::Null);
-        let Ok(data) = std::fs::read(path.with_extension("rig.json")) else { return };
-        let Ok(v) = serde_json::from_slice::<Value>(&data) else { return };
-        if v["version"] != 1 { return }
+        let Some(v) = sidecar(path) else { return };
         let g = &v["guitar"];
         if self.guitar("suggest_guitar_settings", &json!({"id":g["id"],"settings":g["current"]})).is_err() {
             self.emit(json!(["note",format!("这个音色使用 {}，当前吉他保持不变",g["id"])]));
@@ -180,5 +191,22 @@ mod tests {
         }
         update(&mut r,"select_guitar",&json!({"id":"ST"})).unwrap();
         assert!(update(&mut r,"set_guitar",&p).is_err());
+    }
+}
+
+#[cfg(test)]
+mod sidecar_tests {
+    use super::*;
+    #[test]
+    fn unrelated_files_are_not_rigs() {
+        let path = std::env::temp_dir().join(format!("thr-rig-{}.thrl6p", std::process::id()));
+        let file = path.with_extension("rig.json");
+        let mut data = json!({"version":1,"guitar":{"id":"LP"}});
+        std::fs::write(&file, data.to_string()).unwrap();
+        assert!(sidecar(&path).is_none());
+        data["source"] = json!("thr30ii");
+        std::fs::write(&file, data.to_string()).unwrap();
+        assert_eq!(sidecar(&path),Some(data));
+        std::fs::remove_file(file).unwrap();
     }
 }

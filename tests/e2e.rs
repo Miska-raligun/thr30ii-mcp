@@ -225,10 +225,25 @@ fn everything() {
     assert!(got["tone"]["master"] == 50.0 && got["warnings"].is_array(), "预设是 69，应被上限挡住");
     assert!(a.fails("load_preset", json!({"name": "nope"})).contains("No single preset"));
 
+    a.ok("select_guitar",json!({"id":"LP"}));
     let saved = a.ok("save_tone", json!({"name": "../测试:音色"}));
     assert_eq!(Path::new(saved["file"].as_str().unwrap()).parent().unwrap(), store::presets_dir());
     assert!(a.fails("save_tone", json!({"name": "../测试:音色"})).contains("already exists"));
     assert!(a.ok("list_presets", json!({"query": "测试"}))["presets"][0].as_str().unwrap().starts_with('★'));
+
+    let sidecar = Path::new(saved["file"].as_str().unwrap()).with_extension("rig.json");
+    assert!(sidecar.exists());
+    a.ok("set_guitar",json!({"id":"LP","settings":{"position":"bridge"}}));
+    let presets = a.ok("list_presets",json!({"query":"测试"}));
+    let key = presets["presets"][0].as_str().unwrap();
+    assert_eq!(presets["rigs"][key]["position"],"neck");
+    a.ok("load_preset",json!({"name":key}));
+    let after = a.ok("get_guitar",json!({}));
+    assert_eq!(after["suggested"]["settings"]["position"],"neck");
+    assert_eq!(after["guitar"]["current"]["position"],"bridge");
+    a.ok("undo",json!({}));
+    assert!(a.ok("get_guitar",json!({}))["suggested"].is_null());
+    a.ok("select_guitar",json!({"id":""}));
 
     // 导入外来文件
     let outside = factory.parent().unwrap().parent().unwrap().join("outside");

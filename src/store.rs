@@ -69,8 +69,13 @@ pub fn token(create: bool) -> Option<String> {
 pub fn discard(path: &Path) -> std::io::Result<()> {
     let bin = home().join("删掉的音色");
     std::fs::create_dir_all(&bin)?;
-    let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let place = (1..).map(|i| bin.join(if i == 1 { format!("{name}.thrl6p") } else { format!("{name} ({i}).thrl6p") })).find(|p| !p.exists()).unwrap();
+    let filename = path.file_name().unwrap_or_default().to_string_lossy();
+    let (name, suffix) = if let Some(stem) = filename.strip_suffix(".rig.json") {
+        (stem, "rig.json")
+    } else {
+        (path.file_stem().and_then(|s| s.to_str()).unwrap_or_default(), "thrl6p")
+    };
+    let place = (1..).map(|i| bin.join(if i == 1 { format!("{name}.{suffix}") } else { format!("{name} ({i}).{suffix}") })).find(|p| !p.exists()).unwrap();
     std::fs::rename(path, place)
 }
 

@@ -83,7 +83,7 @@ impl App {
             }
             "status" => {
                 let (state, message) = self.worker.shared.status();
-                Ok(json!({"connected": state == "ok", "message": message, "max_master": *self.worker.shared.max_master.lock().unwrap()}))
+                Ok(json!({"connected": state == "ok", "guitar_id": self.worker.shared.rack.lock().unwrap()["active"], "message": message, "max_master": *self.worker.shared.max_master.lock().unwrap()}))
             }
             "show" => {
                 if let Some(show) = self.show_window.get() {
@@ -101,7 +101,19 @@ impl App {
             "list_presets" => {
                 let query = text(&p["query"]).to_lowercase();
                 let hit = |n: &String| query.split_whitespace().all(|w| n.to_lowercase().contains(w));
-                Ok(json!({"presets": store::names().into_iter().filter(hit).collect::<Vec<_>>()}))
+                let mut rigs = Map::new();
+                let mut names = Vec::new();
+                for (name,path) in store::library().into_iter().filter(|(n,_)| hit(n)) {
+                    if name.starts_with("★ ") {
+                        if let Some(v) = crate::guitar::sidecar(&path) {
+                            rigs.insert(name.clone(), json!({"id":v["guitar"]["id"], "position":v["guitar"]["current"]["position"]}));
+                        }
+                    }
+                    names.push(name);
+                }
+                let mut reply = json!({"presets":names});
+                if !rigs.is_empty() { reply["rigs"] = rigs.into(); }
+                Ok(reply)
             }
             "load_preset" => {
                 let (all, wanted) = (store::library(), text(&p["name"]).trim().to_lowercase());
@@ -148,7 +160,10 @@ impl App {
         let shared = &self.worker.shared;
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
         match method {
-            "profile" | "outfit" | "select_guitar" | "set_guitar" | "dismiss" => shared.guitar(method, arg(0)),
+            "profile" | "outfit" | "select_guitar" | "set_guitar" | "dismiss" => {
+                shared.guitar(method, arg(0))?;
+                shared.guitar("rack", &Value::Null)
+            }
             "boot" => {
                 let cursor = shared.cursor(); // 先记位置再取状态：宁可重复收到，也不漏掉
                 let amps: Map<String, Value> = AMPS.iter().map(|(a, n)| (a.to_string(), json!(n))).collect();
@@ -210,7 +225,7 @@ impl App {
                 let Some(path) = path.filter(|p| p.parent() == Some(store::presets_dir().as_path())) else { return invalid("只能删自己存的音色") };
                 store::discard(&path).or_else(|e| invalid(format!("没删掉：{e}")))?;
                 let sidecar = path.with_extension("rig.json");
-                if sidecar.exists() { let _ = store::discard(&sidecar); }
+                if crate::guitar::sidecar(&path).is_some() { let _ = store::discard(&sidecar); }
                 if let Some((score, now)) = self.score.lock().unwrap().as_mut() {
                     if let Some(i) = score.tones.iter().position(|t| t.path == path) {
                         score.tones.remove(i);

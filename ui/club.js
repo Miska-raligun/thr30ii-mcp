@@ -45,11 +45,12 @@ const club = (() => {
     })
   }
   async function change(method, params) {
-    if (busy) return false
+    if (busy) { render(rack); return false }
     busy = true
     try {
       const r = await api(method, {...params, revision:rack.revision})
       if (r.error) throw Error(r.error)
+      if (r.revision > rack.revision) render(r)
       $('#rigError').textContent = ''
       return true
     } catch (e) {
@@ -107,8 +108,8 @@ const club = (() => {
       if (document.body.classList.contains("practicing")) return
       const wide = stage.clientWidth >= 1000
       stage.classList.toggle("wide",wide)
-      if (wide) $(".actor").before(duo)
-      else $(".side").prepend(duo)
+      if (wide && duo.parentElement !== stage) $('.actor').before(duo)
+      else if (!wide && duo.parentElement === stage) $('.side').prepend(duo)
     }
     layout()
     new ResizeObserver(layout).observe(stage)
@@ -147,10 +148,12 @@ const club = (() => {
     const node = $('#duo'), p = performancePose(b), now = performance.now()
     node.classList.toggle('slide',!!p.slide)
     node.classList.toggle('vibrato',!!p.vibrato)
-    node.style.setProperty('--fret',Math.max(-47,22-3.3*p.fret)+'px')
-    if (last && now-last < 160 && p.pose !== 'rest' && node.dataset.pose !== 'rest') return
-    last = now
-    node.dataset.pose = p.pose
+    const shift = Math.max(-43,21-3.3*p.fret)
+    node.style.setProperty('--fret',shift+'px')
+    if (!last || now-last >= 160 || p.pose === 'rest' || node.dataset.pose === 'rest') {
+      last = now
+      node.dataset.pose = p.pose
+    }
     if (p.pose !== 'rest' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const arm = $('.strum')
       arm.getAnimations().forEach(a=>a.cancel())

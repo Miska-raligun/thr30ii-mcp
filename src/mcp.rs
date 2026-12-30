@@ -22,7 +22,7 @@ starting points, and how to fix a tone from the user's feedback.
 
 For guitar requests read get_rig first. Never claim mechanical changes. Use suggest_guitar_settings for recommendations, set_guitar only to record user confirmation.
 Workflow: get_tone to see the current settings, then either set_tone with only the settings you want to change, or load_preset for a factory \
-starting point. Every change can be reverted with undo. Call list_options for amp, cabinet and effect names. The user may be playing or turning \
+starting point. Undo reverts amp tone and prior suggestions only, never physical guitar records. Call list_options for amp, cabinet and effect names. The user may be playing or turning \
 knobs too, so read the tone again before building on it.
 
 Rough guide: Clean and Crunch amps suit clean, country, funk and blues; Lead and Hi Gain suit rock and metal; Acoustic, Bass and Flat are for \
@@ -98,12 +98,12 @@ fn tools() -> Value {
 on=true as well. Changing an effect's type loads that type's default settings, except the ones you pass. Returns the tone as read back from the amp.", tone_schema(), &change(false, true)),
         tool("list_presets", "List presets on this computer: the user's saved tones (marked with a star) and Yamaha's factory presets.",
              object(json!({"query": string("Words to search for in preset names")}), &[]), &read),
-        tool("load_preset", "Load a preset into the amp's current tone. Returns the tone as read back from the amp.",
+        tool("load_preset", "Load a preset into the amp and display matching guitar suggestions when saved. Read get_guitar for suggestions. Returns the tone as read back from the amp.",
              object(json!({"name": {"type": "string"}, "keep_master": {"type": "boolean", "default": true, "description": "Keep the current master volume instead of the preset's"}}), &["name"]), &change(false, true)),
         tool("import_presets", "Copy .thrl6p preset files (exported by THR Remote or downloaded) into the preset library.\n\nDoesn't change the sound: call load_preset with a \
 returned name to play it. Existing presets are never overwritten.", object(json!({"path": string("Full path of a .thrl6p file, or a folder of them")}), &["path"]), &change(false, true)),
         tool("undo", "Go back to the tone before the last change made here or preset loaded in the app. Can be repeated.", none(), &change(false, false)),
-        tool("save_tone", "Save the current tone to the computer as a preset. Doesn't touch the amp's user memories.",
+        tool("save_tone", "Save tone locally, including a .rig.json sidecar for the current recorded guitar when selected. Doesn't touch the amp's user memories.",
              object(json!({"name": {"type": "string"}, "overwrite": {"type": "boolean", "default": false}}), &["name"]), &change(true, false)),
     ])
 }
