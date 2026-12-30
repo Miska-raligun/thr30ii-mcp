@@ -72,6 +72,7 @@ async function main() {
         result.played_ms<10000 || result.connected_ms<result.played_ms ||
         !score?.score_actions.high || !score.score_actions.low)
       throw Error('Bad connection summary: '+JSON.stringify(events))
+    await require('./club.cjs')(page)
   } catch(e) { await snap('debug'); throw e }
   finally { await browser.close() }
 }
