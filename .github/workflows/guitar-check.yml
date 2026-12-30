@@ -1,7 +1,7 @@
 name: Studio checks
 on:
   push:
-    branches: [feat/guitar-club, feat/practice-companion]
+    branches: [feat/guitar-club, feat/practice-companion, fix/kagura-wake]
   pull_request:
     paths: ['src/**', 'ui/**', 'tests/**', 'packaging/delta.py', 'Cargo.*']
 concurrency:
@@ -20,7 +20,8 @@ jobs:
       - run: for file in ui/*.js; do node --check "$file"; done
       - name: Exercise guitar controls in Chrome with simulated amp
         run: |
-          npm install --no-save --ignore-scripts playwright-core@1.56.1
+          npm install --no-save --ignore-scripts playwright-core@1.56.1 @earendil-works/pi-mcp@1.4.0
+          node tests/kagura.mjs
           export THR_HOME="$(mktemp -d)"
           target/debug/thr30ii web &
           trap 'kill $!' EXIT

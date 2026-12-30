@@ -194,20 +194,27 @@ fn everything() {
     writeln!(input,"{}",json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})).unwrap();
     assert_eq!(rx.recv_timeout(Duration::from_secs(8)).unwrap()["id"],1);
     writeln!(input,"{}",json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "no wake before client registers");
+    writeln!(input,"{}",json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(8)).unwrap()["id"],2);
     let notice = rx.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_eq!(notice["method"],"notifications/message");
     assert_eq!(notice["params"]["logger"],"kagura.wake");
     let prompt = notice["params"]["data"].as_str().unwrap();
     assert!(!prompt.contains("把位练习"));
+    assert!(!prompt.contains("NO_REPLY"));
+    assert!(prompt.contains("最终回复"));
     let id = prompt.split_once("id=").unwrap().1.split('。').next().unwrap();
     let ctx = a.ok("get_practice_context",json!({"id":id}));
     assert_eq!(ctx["reason"],"start");
+    assert_eq!(app.ui("companion_link",&[])["delivery"]["last"]["stage"],"read");
     assert_eq!(ctx["summary"]["session"],session);
     let cursor = app.worker.shared.cursor();
     let reply = json!({"id":id,"text":"休息一下吧。"});
     a.ok("companion_say",reply.clone());
     assert!(app.worker.shared.events_since(cursor).1.contains(&json!(["companion_reply",session,"休息一下吧。"])));
     a.fails("companion_say",reply);
+    assert_eq!(app.ui("companion_link",&[])["delivery"]["last"]["stage"],"replied");
     for n in 1..=2 {
         app.ui("practice_sample",&[json!({"session":session,"key":"piece","seq":n,"score_actions":{"high":n}})]);
     }
@@ -216,6 +223,9 @@ fn everything() {
     let q: Value = serde_json::from_slice(&std::fs::read(store::home().join("practice.json")).unwrap()).unwrap();
     assert_eq!(q["pending"].as_array().unwrap().len(),1);
     assert_eq!(q["pending"][0]["reason"],"end");
+    let progress=app.ui("companion_link",&[]);
+    assert_eq!(progress["delivery"]["next"],"end");
+    assert!(progress["delivery"]["wait"].as_u64().unwrap()>0);
     assert_eq!(q["pending"][0]["summary"]["session"],session);
     assert_eq!(q["pending"][0]["summary"]["scores"][0]["score_actions"]["high"],2);
     app.ui("companion_pref",&[json!("kagura"),json!(false)]);

@@ -81,7 +81,7 @@ impl App {
             "companion_say" => {
                 let event = self.worker.shared.companion.lock().unwrap().reply(p)?;
                 self.worker.shared.emit(event);
-                Ok(json!({"queued":true}))
+                Ok(json!({"queued":true,"target":"THR window only","next":"Return the same short message as your final reply for Kagura delivery."}))
             }
             "list_guitars" | "get_guitar" | "get_guitar_options" | "select_guitar" | "set_guitar" | "suggest_guitar_settings" => self.worker.shared.guitar(method, p),
             "get_rig" => {

@@ -186,7 +186,28 @@ const companion = (() => {
     if (idle>=150000 && $('#duo').dataset.act!=='sleep') act('sleep',3600000)
     else if (idle>=45000 && idle<47000) act('look',6000)
   }
+  function wakeProgress(link) {
+    const d=link.delivery, lines=[]
+    if (link.connected && !link.automatic) lines.push('本次连接期间才开启联动，请断开再连接以启用自动通知。')
+    if (d?.error) lines.push('无法读取练习通知队列，请检查 THR_HOME 目录权限。')
+    const name={start:'练习开始',end:'练习结束',call:'主动呼叫'}
+    if (d?.last) {
+      const stage={sending:'正在写入 MCP',sent:'已写入 MCP，尚未确认读取',failed:'MCP 写入失败',read:'摘要已读取',replied:'已收到窗口回复'}
+      const time=new Date(d.sent).toLocaleTimeString()
+      lines.push(time+' · '+name[d.last.reason]+' · '+stage[d.last.stage])
+      if (d.last.stage==='sent' && d.age>=30000)
+        lines.push('请核对 Kagura 中此服务的 "wake": true 和 [mcp] 日志。')
+    }
+    if (d?.count) {
+      const wait=!link.bridge?'等待桥接连接':d.wait?'冷却还剩 '+d.wait+' 秒':'等待发送'
+      lines.push('待发 '+d.count+' 条 · '+name[d.next]+' · '+wait)
+    }
+    if (!prefs.start && !prefs.end) lines.push('开始和结束通知都已关闭，仅手动呼叫。')
+    return lines.join('\n') || '尚无通知。心跳仅表示 MCP 桥接在线。'
+  }
   function linkStatus(link) {
+    $('#wakeProgress').hidden=!linked()
+    $('#wakeProgress').textContent=linked()?wakeProgress(link):
     $('#bridgeHint').classList.toggle('online',link.bridge)
     $('#bridgeHint').textContent=link.bridge?'MCP 桥接已连接':'等待 MCP 连接'
     $('#callKagura').disabled=!linked() || !link.connected || clock.playing

@@ -181,7 +181,8 @@
 <dialog class="studioPrefs" id="kagura" aria-labelledby="kaguraTitle">
   <header><h3 id="kaguraTitle">Kagura 联动</h3><button data-close aria-label="关闭">✕</button></header>
   <label class="master">启用联动<input type="checkbox" data-pref="kagura"></label>
-  <section class="bridgeRow"><output id="bridgeHint" role="status"></output><button id="testKagura">测试连接</button></section>
+  <section class="bridgeRow"><output id="bridgeHint" role="status"></output><button id="testKagura">测试心跳</button></section>
+  <p id="wakeProgress" role="status" hidden></p>
   <small id="probeResult" role="status"></small>
   <fieldset id="linkOptions">
     <label>蓝牙连接时通知<input type="checkbox" data-pref="start"></label>
