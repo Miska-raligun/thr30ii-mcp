@@ -170,10 +170,14 @@ fn everything() {
     // Exercise the actual stdio bridge without a model, device or external transport.
     app.ui("connect",&[json!(false)]);
     is("idle");
-    assert_eq!(app.ui("companion_mode",&[json!("auto")])["mode"],"auto");
+    assert_eq!(app.ui("companion_pref",&[json!("kagura"),json!(true)])["prefs"]["kagura"],true);
     app.ui("connect",&[json!(true)]);
     is("ok");
     let session = app.ui("companion_status",&[])["session"].clone();
+    let prefs=app.ui("companion_pref",&[json!("local"),json!(false)]);
+    assert_eq!(prefs["prefs"]["kagura"],true);
+    assert_eq!(store::settings()["companion_prefs"]["local"],false);
+    assert!(app.ui("companion_pref",&[json!("bad"),json!(true)])["error"].is_string());
     assert!(session.is_string());
     let mut bridge = Command::new(exe()).args(["mcp","--kagura"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = bridge.stdin.take().unwrap();
@@ -214,7 +218,7 @@ fn everything() {
     assert_eq!(q["pending"][0]["reason"],"end");
     assert_eq!(q["pending"][0]["summary"]["session"],session);
     assert_eq!(q["pending"][0]["summary"]["scores"][0]["score_actions"]["high"],2);
-    app.ui("companion_mode",&[json!("local")]);
+    app.ui("companion_pref",&[json!("kagura"),json!(false)]);
     app.ui("connect",&[json!(true)]);
     is("ok");
     a.fails("get_practice_context",json!({"id":id}));

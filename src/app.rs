@@ -167,7 +167,8 @@ impl App {
         let shared = &self.worker.shared;
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
         match method {
-            "companion_mode" => self.worker.shared.companion.lock().unwrap().configure(text(arg(0))),
+            "companion_pref" => shared.companion.lock().unwrap().configure(text(arg(0)),arg(1)),
+            "companion_link" => Ok(shared.companion.lock().unwrap().link()),
             "companion_call" => self.worker.shared.companion.lock().unwrap().manual(),
             "practice_sample" => self.worker.shared.companion.lock().unwrap().sample(arg(0)),
             "companion_status" => Ok(self.worker.shared.companion.lock().unwrap().status()),

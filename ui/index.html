@@ -33,7 +33,7 @@
     <aside class="side">
       <section id="duo" aria-label="吉他手">
         <p id="stageLine" class="girlLine" role="status" hidden></p>
-        <button id="playerArt" type="button" title="我的吉他与制服" aria-label="打开吉他设置">
+        <button id="playerArt" type="button" title="我的吉他" aria-label="打开吉他设置">
           <svg viewBox="0 0 240 270" fill="#ffe7ce" stroke="#261510" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
             <defs><pattern id="plaid" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#555974" stroke="none"/><path d="M4 0V18M0 4H18" stroke="#30304a" stroke-width="6"/><path d="M12 0V18M0 12H18" stroke="#ccc5b7" stroke-width="1"/></pattern></defs>
             <path d="M71 213l-5 39h21l5-38"/>
@@ -123,6 +123,11 @@
   </section>
 </main>
 <nav class="setlist" aria-label="音色库">
+  <div class="studioTools" role="group" aria-label="练琴设置">
+    <button id="openRack" aria-haspopup="dialog">我的吉他</button>
+    <button id="openBuddy" aria-haspopup="dialog">陪练设置</button>
+    <button id="openKagura" aria-label="Kagura 联动" aria-haspopup="dialog">Kagura 联动</button>
+  </div>
   <button class="go" id="practiceOpen">打开谱，跟着练</button>
   <section class="score" id="score" hidden><small>正在练</small><strong></strong><div></div></section>
   <section class="mini" id="mini" aria-label="小舞台" hidden>
@@ -160,18 +165,37 @@
   <datalist id="aiModels"></datalist>
   <p class="fine" id="aiHint"></p>
   <div><button type="button" id="aiForget">删掉密钥</button><button value="no" formnovalidate>算了</button><button value="yes" class="go">保存</button></div></form></dialog>
+<dialog class="studioPrefs" id="buddy" aria-labelledby="buddyTitle">
+  <header><h3 id="buddyTitle">陪练设置</h3><button data-close aria-label="关闭">✕</button></header>
+  <label>制服<select id="costume"><option value="auto">随季节</option><option value="blazer">深蓝西装</option><option value="sailor">水手服</option><option value="vest">针织背心</option></select></label>
+  <label class="master">本地互动<input type="checkbox" data-pref="local"></label>
+  <fieldset id="localOptions">
+    <label>点击少女时回应<input type="checkbox" data-pref="touch"></label>
+    <label>待机小动作<input type="checkbox" data-pref="idle"></label>
+    <label>练琴与休息提醒<input type="checkbox" data-pref="reminders"></label>
+  </fieldset>
+  <label>跟谱动作与表情<input type="checkbox" data-pref="poses"></label>
+  <small>跟谱动作和 Kagura 回复可以单独使用。关闭本地互动后，少女不会主动说本地台词。</small>
+  <p id="sessionInfo"></p>
+</dialog>
+<dialog class="studioPrefs" id="kagura" aria-labelledby="kaguraTitle">
+  <header><h3 id="kaguraTitle">Kagura 联动</h3><button data-close aria-label="关闭">✕</button></header>
+  <label class="master">启用联动<input type="checkbox" data-pref="kagura"></label>
+  <section class="bridgeRow"><output id="bridgeHint" role="status"></output><button id="testKagura">测试连接</button></section>
+  <small id="probeResult" role="status"></small>
+  <fieldset id="linkOptions">
+    <label>蓝牙连接时通知<input type="checkbox" data-pref="start"></label>
+    <label>蓝牙断开时通知<input type="checkbox" data-pref="end"></label>
+    <label>同步练习记录<input type="checkbox" data-pref="share"></label>
+  </fieldset>
+  <small>开启同步会附上曲名、音轨、用琴、时长和谱面动作。关闭同步只发送事件和关联编号。关闭联动会清空待发通知。</small>
+  <p id="linkNote">自动通知从下次连接起生效。通知和呼叫可能产生模型费用，连续通知至少间隔 125 秒。</p>
+  <details><summary>MCP 连接方法</summary><p>在 Kagura 的 mcp.json 中把 THR 的启动参数设为 <code>["mcp", "--kagura"]</code>，设置 <code>"wake": true</code> 和 <code>"lazy": false</code>，再重启 MCP。测试连接只检查桥接进程的心跳。</p></details>
+  <button class="go" id="callKagura">叫神乐过来</button>
+  <small id="callHint" role="status"></small>
+</dialog>
 <dialog id="guitars" aria-labelledby="guitarTitle">
   <header><h3 id="guitarTitle">我的吉他</h3><button id="shutRack" aria-label="关闭">✕</button></header>
-  <label>陪练<select id="buddyMode">
-    <option value="quiet">安静 · 只跟谱</option><option value="local">本地互动</option>
-    <option value="manual">神乐 · 只在叫她时</option><option value="auto">神乐 · 自动同步练习</option>
-  </select></label>
-  <small id="sessionInfo"></small>
-  <section id="shareHint" hidden>
-    <small>会共享曲名、音轨、用琴、播放时长和谱面动作统计。自动模式从下次蓝牙连接起，连上和断开时各通知一次，可能产生模型费用。切换模式会清空待发通知。</small>
-    <p id="bridgeHint"></p><button id="callKagura" type="button">叫神乐过来</button>
-  </section>
-  <label>制服<select id="costume"><option value="auto">随季节</option><option value="blazer">深蓝西装</option><option value="sailor">水手服</option><option value="vest">针织背心</option></select></label>
   <label>当前吉他<select id="instrument"></select></label>
   <section id="physical">
     <small>记录手里的琴，实体拨杆和旋钮需要自己调。</small>
