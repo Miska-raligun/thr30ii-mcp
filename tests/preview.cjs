@@ -47,8 +47,11 @@ async function main() {
     await snap('guitar')
     await page.click('#shutRack')
     await page.click('#practiceOpen')
+    await snap('shelf')
     await page.click('#shelf button')
     await page.waitForSelector('#play:enabled')
+    if (await page.isVisible('#shelf')) throw Error('Shelf must be hidden while reading')
+    if ((await page.locator('#sheet').boundingBox()).height < 700) throw Error('Sheet lost its vertical space')
     await snap('score')
     await page.click('#play')
     for (const pose of ['low','high','rest','chord']) {
