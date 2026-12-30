@@ -56,7 +56,10 @@ def encode(old, new):
 
 def publish(folder, previous):
     for target in ['windows-x64','linux-x64','macos-arm64']:
-        new = image(folder,target)
+        try:
+                new = image(folder,target)
+        except FileNotFoundError:
+            continue
         prefix = 'update-' + target + '-'
         suffix = '-' + digest(new) + '.thr'
         full = encode(b'',new)
