@@ -151,7 +151,7 @@ fn everything() {
     assert_eq!(a.rpc("ping", json!({})), json!({}));
     let tools = a.rpc("tools/list", json!({}));
     let names = tools["tools"].as_array().unwrap();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 19);
     for name in ["get_rig","list_guitars","get_guitar","get_guitar_options","select_guitar","set_guitar","suggest_guitar_settings"] {
         assert!(names.iter().any(|t| t["name"] == name));
     }
@@ -167,6 +167,63 @@ fn everything() {
     a.ok("set_guitar",request);
     assert_eq!(a.ok("get_guitar",json!({}))["guitar"]["current"]["position"],"neck");
     a.ok("select_guitar",json!({"id":""}));
+    // Exercise the actual stdio bridge without a model, device or external transport.
+    app.ui("connect",&[json!(false)]);
+    is("idle");
+    assert_eq!(app.ui("companion_pref",&[json!("kagura"),json!(true)])["prefs"]["kagura"],true);
+    app.ui("connect",&[json!(true)]);
+    is("ok");
+    let session = app.ui("companion_status",&[])["session"].clone();
+    let prefs=app.ui("companion_pref",&[json!("local"),json!(false)]);
+    assert_eq!(prefs["prefs"]["kagura"],true);
+    assert_eq!(store::settings()["companion_prefs"]["local"],false);
+    assert!(app.ui("companion_pref",&[json!("bad"),json!(true)])["error"].is_string());
+    assert!(session.is_string());
+    let mut bridge = Command::new(exe()).args(["mcp","--kagura"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut input = bridge.stdin.take().unwrap();
+    let mut output = BufReader::new(bridge.stdout.take().unwrap());
+    let (tx,rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while output.read_line(&mut line).unwrap()>0 {
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            if tx.send(msg).is_err() { break }
+            line.clear();
+        }
+    });
+    writeln!(input,"{}",json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(8)).unwrap()["id"],1);
+    writeln!(input,"{}",json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
+    let notice = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(notice["method"],"notifications/message");
+    assert_eq!(notice["params"]["logger"],"kagura.wake");
+    let prompt = notice["params"]["data"].as_str().unwrap();
+    assert!(!prompt.contains("把位练习"));
+    let id = prompt.split_once("id=").unwrap().1.split('。').next().unwrap();
+    let ctx = a.ok("get_practice_context",json!({"id":id}));
+    assert_eq!(ctx["reason"],"start");
+    assert_eq!(ctx["summary"]["session"],session);
+    let cursor = app.worker.shared.cursor();
+    let reply = json!({"id":id,"text":"休息一下吧。"});
+    a.ok("companion_say",reply.clone());
+    assert!(app.worker.shared.events_since(cursor).1.contains(&json!(["companion_reply",session,"休息一下吧。"])));
+    a.fails("companion_say",reply);
+    for n in 1..=2 {
+        app.ui("practice_sample",&[json!({"session":session,"key":"piece","seq":n,"score_actions":{"high":n}})]);
+    }
+    app.ui("connect",&[json!(false)]);
+    is("idle");
+    let q: Value = serde_json::from_slice(&std::fs::read(store::home().join("practice.json")).unwrap()).unwrap();
+    assert_eq!(q["pending"].as_array().unwrap().len(),1);
+    assert_eq!(q["pending"][0]["reason"],"end");
+    assert_eq!(q["pending"][0]["summary"]["session"],session);
+    assert_eq!(q["pending"][0]["summary"]["scores"][0]["score_actions"]["high"],2);
+    app.ui("companion_pref",&[json!("kagura"),json!(false)]);
+    app.ui("connect",&[json!(true)]);
+    is("ok");
+    a.fails("get_practice_context",json!({"id":id}));
+    drop(input);
+    assert!(bridge.wait().unwrap().success());
     let status = a.ok("amp_status", json!({}));
     assert_eq!(status["max_master"], 50.0);
     let guide = a.call("tone_guide", json!({})).1;

@@ -85,6 +85,7 @@ function knob(unit, param, label, lo = 0, hi = 1, format = v => Math.round(v * 1
 }
 const outbox = new Map(); let sending = false
 async function queueParam(unit, param, value) {
+  companion.tune()
   outbox.set(`${unit}.${param}`, [unit, param, value])
   if (sending) return
   sending = true
@@ -206,6 +207,7 @@ function showState(tone, volumes) {
 }
 function showStatus(state, text) {
   if (state === mood.state && state === 'busy') return
+  companion.connection(state)
   const before = mood.state; mood.state = state; document.body.dataset.mood = state
   $('#status').dataset.s = state; $('#status span').textContent = text; $('#status').title = text
   if (state !== before && !(state === 'busy' && before === 'off' && Date.now() - sayAt < 8000)) say(LINES[state], true)
@@ -340,7 +342,7 @@ $('#request').onsubmit = async e => {
 }
 
 const HANDLE = {
-  rack: club.render,
+  rack: club.render, companion_reply: companion.reply, practice_boundary: companion.boundary,
   status: showStatus, state: showState, card(title, comment) { showCard([title, comment]); current = presets.includes(title) ? title : ''; drawList(); hop(); say(LINES.agent, true) },
   param(unit, param, value) {
     if (unit === 'GuitarProc' && /Enable$/.test(param)) { const p = pedals[param.replace('Enable', '')]; if (p) p.power(!!value) }
@@ -354,6 +356,7 @@ const HANDLE = {
 async function start() {
   info = await api('boot'); presets = info.presets; ai = info.ai || {}
   club.start(info.rack)
+  companion.start(info.companion)
   setupUpdates(info)
   const seg = (id, names, choose) => $(id).append(...Object.entries(names).map(([v, text]) => { const b = el('button', { textContent: text, onclick: () => choose(v) }); b.dataset.v = v; return b }))
   const amp = (category, character) => { const id = Object.keys(info.amps).find(k => info.amps[k] === `${category} / ${character}`); if (id) { setAmp(id); hop(); feel(); run('model', 'Amp', id) } }

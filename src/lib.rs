@@ -11,6 +11,7 @@ pub mod ble;
 pub mod ble;
 pub mod client;
 pub mod control;
+mod companion;
 pub mod error;
 pub mod guitar;
 pub mod mcp;

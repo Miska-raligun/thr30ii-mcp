@@ -236,3 +236,60 @@ dialog h3 { font-size: 19px; } dialog p { margin: 6px 0; white-space: pre-wrap; 
 #listHeading { display:flex; justify-content:space-between; align-items:center; gap:4px; }
 #checkUpdate { font-size:12px; font-weight:bold; border:2px solid var(--ink); border-radius:9px; background:var(--cream); padding:4px 7px; }
 #checkUpdate:hover { background:var(--sun); }
+
+/* 吉他手有自己的台词，不覆写音箱的提示。 */
+.girlLine { border: var(--line); border-radius: 14px; background: var(--paper); color: var(--ink); padding: 9px 12px; font-size: 14px; font-weight: 700; position: relative; overflow-wrap: anywhere; line-height: 1.45; }
+.girlLine::before { content: "♪"; color: var(--curtain); margin-right: 5px; }
+#stageLine { position: absolute; bottom: calc(100% + 8px); width: 100%; }
+#stageLine::after { content:""; position:absolute; bottom:-9px; left:38%; width:12px; height:12px; background:var(--paper); border-right:var(--line); border-bottom:var(--line); transform:rotate(45deg); }
+.side #stageLine, #sideLine:not([hidden]) + #bubble { display:none; }
+#miniLine { margin: 0 7px; font-size: 13px; padding: 6px 10px; }
+#duo :is(.tea,.snore,.spark,.loose) { display:none; }
+.stage.wide #duo.night .tea, #duo[data-act=sleep] .snore, #duo[data-act=plug] .loose,
+#duo:is([data-act=wink],[data-act=yay]) .spark { display:block; }
+#duo[data-act=look] .girlHead, #duo[data-act=plug] .girlHead { transform: translateY(5px) rotate(12deg); }
+#duo[data-act=look] .axe { transform:rotate(8deg); }
+#duo[data-act=sleep] .torso { transform: translateY(8px) rotate(9deg); }
+#duo[data-act=sleep] .girlHead { transform: translateY(14px) rotate(13deg); }
+#duo[data-act] .expression :is(.focus,.dots,.happy,.cheer,.rest) { display:none; }
+#duo[data-act=sleep] .expression :is(.rest,.happy),
+#duo[data-act=yay] .expression .cheer,
+#duo:is([data-act=look],[data-act=plug]) .expression :is(.dots,.focus),
+#duo:is([data-act=wink],[data-act=smile]) .expression :is(.dots,.happy) { display:block; }
+#duo[data-act=wink] .dots ellipse:first-child { ry: 2px; }
+#duo[data-act=yay] .kick { transform:rotate(-50deg); }
+#duo[data-act=yay] .axe { transform:rotate(-12deg); }
+@media (prefers-reduced-motion: no-preference) {
+  #duo[data-act=yay] #playerArt { animation: hop .46s ease-out 2; }
+  #duo[data-act=sleep] .snore { animation: doze 2.8s ease-in-out infinite; }
+  #duo[data-act=look] .strum { animation: checkStrings 1.4s ease-in-out 2; }
+  #duo[data-act=wink] .girlHead { animation: tiltHead .9s ease-in-out; }
+  #duo .tea path:last-child { animation: doze 2s ease-in-out infinite; }
+}
+@keyframes doze { 0%,100% {opacity:.2; transform:translateY(3px)} 55% {opacity:1; transform:translateY(-6px)} }
+@keyframes checkStrings { 35%,65% {transform:rotate(15deg)} 50% {transform:rotate(-8deg)} }
+@keyframes tiltHead { 50% { transform:rotate(-8deg) } }
+
+.studioTools { display:grid; grid-template-columns:1fr 1fr 1.22fr; gap:4px; }
+.studioTools button { padding:6px 0; border:2px solid var(--ink); border-radius:9px; background:var(--cream); font-size:12px; white-space:nowrap; font-weight:800; }
+.studioTools button:hover, .studioPrefs summary:hover { background:var(--sun); }
+#openKagura.linked { background:#bfe7d7; }
+.studioPrefs { width:min(400px,95vw); max-height:92vh; overflow:auto; box-shadow:5px 5px var(--ink); }
+.studioPrefs header, .studioPrefs label, .bridgeRow { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0; }
+.studioPrefs header { padding-top:0; margin-bottom:6px; border-bottom:2px dashed #cdb98f; }
+.studioPrefs .master { padding:9px 12px; background:var(--cream); border-radius:10px; font-weight:800; margin:8px 0; }
+.studioPrefs fieldset { padding:0 12px; border:0; }
+.studioPrefs fieldset label + label { border-top:1px dashed #cdb98f; }
+.studioPrefs fieldset:disabled, .studioPrefs button:disabled { opacity:.55; cursor:default; }
+.studioPrefs input[type=checkbox] { appearance:none; flex:none; width:38px; height:22px; padding:2px; background:#ddcfb7; border:2px solid var(--ink); border-radius:20px; cursor:pointer; }
+.studioPrefs input[type=checkbox]::before { content:""; display:block; width:14px; height:14px; border-radius:50%; background:var(--paper); box-shadow:0 0 0 1.5px var(--ink); }
+.studioPrefs input:checked { background:var(--teal); }
+.studioPrefs input:checked::before { transform:translateX(16px); }
+.studioPrefs small, .studioPrefs p { display:block; font-size:13px; color:#634539; line-height:1.6; }
+.studioPrefs summary { cursor:pointer; font-weight:bold; margin-top:12px; }
+#sessionInfo:not(:empty) { border-top:2px dashed #cdb98f; padding-top:12px; }
+#bridgeHint::before { content:""; display:inline-block; width:9px; height:9px; background:#b3a693; border:1.5px solid var(--ink); border-radius:50%; margin-right:6px; }
+#bridgeHint.online::before { background:var(--teal); }
+#callKagura { display:block; width:100%; margin:14px 0 6px; padding:8px; }
+#duo.noIdle #playerArt svg, .playing #duo.noPoses #playerArt svg { animation:none; }
+#duo.noTouch #playerArt:hover .girlHead { transform:none; }

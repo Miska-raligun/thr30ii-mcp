@@ -7,7 +7,7 @@ use thr30ii::{api, client::Midi, mcp, sim::FakeAmp, store};
 
 const HELP: &str = "thr30ii                 打开调音台
 thr30ii --demo          用模拟音箱打开，不碰真音箱
-thr30ii mcp [--http]    MCP 服务
+thr30ii mcp [--http | --kagura]    MCP 服务
 thr30ii --print-config  打印接入各种 agent 的配置
 thr30ii web             开发用：在浏览器里预览界面（模拟音箱）";
 
@@ -21,7 +21,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some("mcp") => mcp::run_stdio(),
+        Some("mcp") => mcp::run_stdio(has("--kagura")),
         Some("--print-config") => say(&mcp::print_config()),
         Some("--version") => say(thr30ii::update::VERSION.trim_start_matches('v')),
         Some("web") => web(),

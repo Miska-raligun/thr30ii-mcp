@@ -23,6 +23,7 @@ struct Queued {
 
 /// 各线程共用的状态。
 pub struct Shared {
+    pub(crate) companion: Mutex<crate::companion::Companion>,
     pub rack: Mutex<Value>,
     /// 已丢弃的旧事件数，和最近的事件。
     events: Mutex<(usize, VecDeque<Value>)>,
@@ -91,6 +92,7 @@ impl Worker {
     pub fn new(opener: Opener) -> Worker {
         let (tx, rx) = mpsc::channel();
         let shared = Shared {
+            companion: Mutex::new(crate::companion::Companion::new()),
             rack: Mutex::new(crate::guitar::load()),
             events: Default::default(), arrived: Condvar::new(), pending: Default::default(), status: Mutex::new(("busy", "正在启动".into())),
             max_master: Mutex::new(store::max_master()), stopping: false.into(), halt: (store::settings().get("connect") != Some(&json!(true))).into(), can_undo: false.into(), original: Default::default(),
@@ -117,6 +119,7 @@ impl Worker {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+        self.shared.companion.lock().unwrap().end("exit");
     }
 
     /// 连接开关。记住选择，下次打开程序时照旧。
@@ -221,6 +224,9 @@ fn run(shared: Arc<Shared>, mut opener: Opener, jobs: mpsc::Receiver<Queued>) {
             history = core.history;
             continue;
         }
+        let guitar = shared.rack.lock().unwrap()["active"].clone();
+        shared.companion.lock().unwrap().begin(guitar);
+        shared.emit(json!(["practice_boundary",shared.companion.lock().unwrap().status()]));
         shared.set_status("ok", format!("已通过蓝牙连接 · 固件 {}", core.thr.firmware_text()));
         while !halted() {
             if let Err(e) = core.step(&jobs) {
@@ -233,6 +239,9 @@ fn run(shared: Arc<Shared>, mut opener: Opener, jobs: mpsc::Receiver<Queued>) {
                 shared.emit(json!(["error", e.to_string()]));
             }
         }
+        let reason = if stopping() { "exit" } else if halted() { "disconnect" } else { "lost" };
+        shared.companion.lock().unwrap().end(reason);
+        shared.emit(json!(["practice_boundary",shared.companion.lock().unwrap().status()]));
         history = core.history; // 断线重连后仍可撤销
     }
 }
