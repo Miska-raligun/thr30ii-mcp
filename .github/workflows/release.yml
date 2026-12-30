@@ -65,7 +65,7 @@ jobs:
           path: dist/*
 
   publish:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    if: always() && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -77,6 +77,8 @@ jobs:
           path: dist
           merge-multiple: true
       - run: |
+          test -f dist/thr30ii-windows-x64.exe
+          test -f dist/thr30ii-linux-x64.tar.gz
           tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
