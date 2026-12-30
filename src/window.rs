@@ -26,6 +26,7 @@ pub fn message(text: &str) {
 
 /// 打开窗口，关窗后断开音箱并退出程序。ready 在窗口打开后才调用。
 pub fn run(app: Arc<App>, ready: impl FnOnce()) -> Result<(), Box<dyn std::error::Error>> {
+    app.updates.get_or_init(Default::default);
     let events = EventLoopBuilder::<Ask>::with_user_event().build();
     let builder = WindowBuilder::new().with_title(TITLE).with_inner_size(LogicalSize::new(1280.0, 830.0)).with_min_inner_size(LogicalSize::new(1100.0, 750.0));
     #[cfg(windows)]

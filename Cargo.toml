@@ -13,6 +13,9 @@ default = ["desktop"]
 desktop = ["dep:tao", "dep:wry", "dep:rfd", "dep:btleplug", "dep:futures-util"]
 
 [dependencies]
+flate2 = "1.1"
+sha2 = "0.11"
+semver = "1"
 getrandom = "0.4.4"
 # 系统代理要显式打开，SDK 里的请求也跟着用
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "system-proxy"] }

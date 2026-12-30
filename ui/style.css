@@ -233,3 +233,6 @@ dialog h3 { font-size: 19px; } dialog p { margin: 6px 0; white-space: pre-wrap; 
 #proposal { padding: 12px; border-radius: 10px; background: var(--cream); }
 #guitars summary { cursor: pointer; font-weight: bold; padding-top: 10px; }
 #rigError { color: var(--curtain); }
+#listHeading { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+#checkUpdate { font-size:12px; font-weight:bold; border:2px solid var(--ink); border-radius:9px; background:var(--cream); padding:4px 7px; }
+#checkUpdate:hover { background:var(--sun); }

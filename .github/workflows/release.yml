@@ -29,6 +29,9 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev libxdo-dev
       - run: cargo test --locked --no-default-features
+      - name: Embed release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "THR_RELEASE=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - run: cargo build --locked --release
       - name: package
         run: |
@@ -57,11 +60,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
       - run: |
+          mkdir previous
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            if gh release view --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release download --repo "$GITHUB_REPOSITORY" --pattern 'thr30ii-*' --dir previous
+            fi
+            python3 packaging/delta.py dist previous
+          fi
           (cd dist && sha256sum * > SHA256SUMS.txt)
           case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $pre

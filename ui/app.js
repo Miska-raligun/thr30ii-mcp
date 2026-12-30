@@ -354,6 +354,7 @@ const HANDLE = {
 async function start() {
   info = await api('boot'); presets = info.presets; ai = info.ai || {}
   club.start(info.rack)
+  setupUpdates(info)
   const seg = (id, names, choose) => $(id).append(...Object.entries(names).map(([v, text]) => { const b = el('button', { textContent: text, onclick: () => choose(v) }); b.dataset.v = v; return b }))
   const amp = (category, character) => { const id = Object.keys(info.amps).find(k => info.amps[k] === `${category} / ${character}`); if (id) { setAmp(id); hop(); feel(); run('model', 'Amp', id) } }
   seg('#category', CATEGORY, v => amp(v, mood.character || 'Classic')); seg('#character', CHARACTER, v => amp(mood.category || 'Clean', v))
@@ -371,3 +372,40 @@ async function start() {
   }
 }
 if (location.protocol === 'thr:' || location.hostname === 'thr.localhost' || location.pathname.startsWith('/dev')) start(); else if (window.pywebview && window.pywebview.api && window.pywebview.api.boot) start(); else addEventListener('pywebviewready', start, { once: true })
+
+function setupUpdates(info) {
+  const button = $('#checkUpdate'), dialog = $('#updateDialog'), message = $('p',dialog)
+  const install = $('#updateGo'), close = $('#updateClose')
+  button.hidden = !info.desktop
+  button.textContent = info.version + ' · 检查更新'
+  close.onclick = () => dialog.close()
+  dialog.oncancel = e => { if (close.disabled) e.preventDefault() }
+  button.onclick = async () => {
+    install.hidden = true
+    dialog.showModal()
+    message.textContent = '正在检查 GitHub 正式版…'
+    const request = async (action, plan) => {
+      close.disabled = true
+      try {
+        const result = await api(action,plan)
+        if (result.error) throw Error(result.error)
+        if (result.backup) {
+          message.textContent = '已安装。请关闭并重新打开程序，正在运行的 MCP 客户端也请重启。\n旧版保存在 ' + result.backup
+        } else if (result.latest) {
+          message.textContent = info.version + ' 已是最新正式版。'
+        } else {
+          const kind = result.delta ? '增量补丁' : '未匹配到增量补丁，将下载完整更新包'
+          message.textContent = info.version + ' → ' + result.version + '\n' + kind + ' · ' + (result.size/1048576).toFixed(2) + ' MiB\n安装前会校验文件，保留旧版备份。重开程序后生效。'
+          install.hidden = false
+          install.onclick = () => {
+            install.hidden = true
+            message.textContent = '正在下载和校验，请勿退出程序…'
+            request('update_install',result)
+          }
+        }
+      } catch (e) { message.textContent = '更新未完成。' + e.message }
+      finally { close.disabled = false }
+    }
+    await request('update_check',null)
+  }
+}

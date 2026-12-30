@@ -23,7 +23,7 @@ fn main() {
         }
         Some("mcp") => mcp::run_stdio(),
         Some("--print-config") => say(&mcp::print_config()),
-        Some("--version") => say(env!("CARGO_PKG_VERSION")),
+        Some("--version") => say(thr30ii::update::VERSION.trim_start_matches('v')),
         Some("web") => web(),
         None | Some("--auto" | "--demo") => desktop(has("--auto"), has("--demo")),
         _ => say(HELP),

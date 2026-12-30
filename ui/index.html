@@ -123,7 +123,7 @@
     <div id="miniPedal"></div>
     <p id="miniNote"></p>
   </section>
-  <h2>节目单</h2>
+  <header id="listHeading"><h2>节目单</h2><button id="checkUpdate" hidden>检查更新</button></header>
   <input id="search" type="search" placeholder="搜音色" aria-label="搜音色">
   <ul id="presets"></ul>
   <div class="opt" id="followRow" hidden><label class="opt"><input type="checkbox" id="follow"> 跟着 Guitar Pro 换音色</label><button type="button" id="scoresDir">选文件夹</button></div>
@@ -135,6 +135,9 @@
   </div>
 </nav>
 <div class="toast" id="toast" role="status"></div>
+<dialog id="updateDialog" aria-labelledby="updateTitle"><h3 id="updateTitle">程序更新</h3>
+  <p role="status"></p><div><button id="updateClose">关闭</button><button class="go" id="updateGo" hidden>下载并安装</button></div>
+</dialog>
 <dialog id="dialog"><form method="dialog"><h3></h3><p></p><input maxlength="60" autocomplete="off">
   <div><button value="no" formnovalidate>算了</button><button value="yes" class="go">好</button></div></form></dialog>
 <dialog id="aiDialog"><form method="dialog" autocomplete="off"><h3>AI 设置</h3>

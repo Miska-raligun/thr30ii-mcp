@@ -23,4 +23,5 @@ pub mod symbols150;
 pub mod sysex;
 #[cfg(feature = "desktop")]
 pub mod window;
+pub mod update;
 pub mod worker;

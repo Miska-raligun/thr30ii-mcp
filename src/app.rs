@@ -15,6 +15,7 @@ use std::time::Duration;
 type Hook<T> = OnceLock<Box<dyn Fn() -> T + Send + Sync>>;
 
 pub struct App {
+    pub updates: OnceLock<crate::update::Updates>,
     pub worker: Worker,
     /// 由窗口提供：选文件，以及把窗口带到前面。
     pub pick_files: Hook<Vec<PathBuf>>,
@@ -52,7 +53,7 @@ fn plain(name: &str) -> String {
 
 impl App {
     pub fn new(opener: Opener) -> App {
-        App { worker: Worker::new(opener), pick_files: OnceLock::new(), pick_folder: OnceLock::new(), show_window: OnceLock::new(), score: Mutex::new(None),
+        App { updates: OnceLock::new(), worker: Worker::new(opener), pick_files: OnceLock::new(), pick_folder: OnceLock::new(), show_window: OnceLock::new(), score: Mutex::new(None),
               following: false.into(), waiting: Mutex::new(None), inside: false.into(), books: Default::default(), thinking: false.into(), turns: Default::default() }
     }
 
@@ -164,13 +165,17 @@ impl App {
                 shared.guitar(method, arg(0))?;
                 shared.guitar("rack", &Value::Null)
             }
+            "update_check" | "update_install" => {
+                let Some(updates) = self.updates.get() else { return invalid("请使用桌面版更新") };
+                updates.request(method, arg(0)).or_else(|e| invalid(e.to_string()))
+            }
             "boot" => {
                 let cursor = shared.cursor(); // 先记位置再取状态：宁可重复收到，也不漏掉
                 let amps: Map<String, Value> = AMPS.iter().map(|(a, n)| (a.to_string(), json!(n))).collect();
                 let models: Map<String, Value> = MODEL_PARAMS.iter().map(|(m, p)| (m.to_string(), json!(p))).collect();
                 let (state, message) = shared.status();
                 let rack = shared.guitar("rack", &Value::Null)?;
-                Ok(json!({"rack": rack, "amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
+                Ok(json!({"version":crate::update::VERSION,"desktop":self.updates.get().is_some(),"rack": rack, "amps": amps, "cabs": CABINETS, "models": models, "presets": store::names(), "status": [state, message], "state": *shared.state.lock().unwrap(),
                           "card": *shared.card.lock().unwrap(), "limit": *shared.max_master.lock().unwrap(), "ai": ai::config(), "chat": self.chat(), "follow": self.follow_config(), "score": self.score_view(), "connect": self.worker.wanted(), "cursor": cursor}))
             }
             "poll" => Ok(json!(shared.events_since(arg(0).as_u64().unwrap_or(0) as usize))),
