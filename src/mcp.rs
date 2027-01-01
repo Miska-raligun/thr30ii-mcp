@@ -177,6 +177,32 @@ fn run_tool(name: &str, args: &Value) -> Result<String> {
     Ok(serde_json::to_string_pretty(&result).unwrap())
 }
 
+fn tool_result(name: &Value, text: String, failed: bool) -> Value {
+    let mut result=json!({"content":[{"type":"text","text":text}],"isError":failed});
+    if name=="companion_say" && !failed {
+        if let Ok(mut data)=serde_json::from_str::<Value>(&text) {
+            if data["queued"]==true && data["wakeReply"].is_object() {
+                result["_meta"]=json!({"kagura.dev/wakeReply":data["wakeReply"].take()});
+                data.as_object_mut().unwrap().remove("wakeReply");
+                result["content"][0]["text"]=json!(data.to_string());
+            }
+        }
+    }
+    result
+}
+
+#[test]
+fn only_accepted_opted_in_replies_are_forwarded() {
+    let name=json!("companion_say");
+    let data=json!({"queued":true,"wakeReply":{"id":"a","text":"开始"}});
+    let ok=tool_result(&name,data.to_string(),false);
+    assert_eq!(ok["_meta"]["kagura.dev/wakeReply"],data["wakeReply"]);
+    assert!(!ok["content"][0]["text"].as_str().unwrap().contains("开始"));
+    assert!(tool_result(&name,data.to_string(),true)["_meta"].is_null());
+    assert!(tool_result(&name,json!({"queued":true}).to_string(),false)["_meta"].is_null());
+    assert!(tool_result(&name,json!({"queued":false,"wakeReply":{}}).to_string(),false)["_meta"].is_null());
+}
+
 /// 处理一条 JSON-RPC 消息；通知没有回复。
 pub fn handle(message: &Value) -> Option<Value> {
     let id = message.get("id")?.clone();
@@ -194,7 +220,7 @@ pub fn handle(message: &Value) -> Option<Value> {
         "tools/list" => Ok(json!({"tools": tools()})),
         "tools/call" => {
             let (text, failed) = run_tool(p["name"].as_str().unwrap_or(""), &p["arguments"]).map_or_else(|e| (e.to_string(), true), |t| (t, false));
-            Ok(json!({"content": [{"type": "text", "text": text}], "isError": failed}))
+            Ok(tool_result(&p["name"],text,failed))
         }
         "prompts/list" => Ok(json!({"prompts": [{"name": "song_tone", "title": "Tone for a song", "description": "Set the amp up for a song.",
                                                  "arguments": [{"name": "song", "required": true}]}]})),
